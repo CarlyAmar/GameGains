@@ -24,10 +24,6 @@ const TradingChart: React.FC = () => {
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
-    // Prevent double initialization in React StrictMode
-    if (isInitializedRef.current) return;
-    isInitializedRef.current = true;
-
     // Create chart
     const chart = createChart(chartContainerRef.current, {
       width: chartContainerRef.current.clientWidth,
@@ -71,6 +67,7 @@ const TradingChart: React.FC = () => {
 
     chartRef.current = chart;
     seriesRef.current = series;
+    isInitializedRef.current = true;
 
     // Handle resize
     const handleResize = () => {
@@ -87,10 +84,10 @@ const TradingChart: React.FC = () => {
       window.removeEventListener('resize', handleResize);
       if (chartRef.current) {
         chartRef.current.remove();
-        chartRef.current = null;
-        seriesRef.current = null;
-        isInitializedRef.current = false;
       }
+      chartRef.current = null;
+      seriesRef.current = null;
+      isInitializedRef.current = false;
     };
   }, []);
 
