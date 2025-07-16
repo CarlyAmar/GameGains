@@ -81,8 +81,8 @@ const Modal: React.FC<ModalProps> = ({
           bg-[${ColorTokens.bgSecondary}] 
           border border-[${ColorTokens.overlayLight}]
           rounded-xl shadow-2xl
-          animate-in zoom-in-95 duration-[${AnimationTokens.durations.medium}]
-          ease-[${AnimationTokens.easings.decelerate}]
+          animate-in zoom-in-95 duration-[${AnimationTokens.durations.normal}]
+          ease-[${AnimationTokens.smooth}]
           max-h-[90vh] overflow-y-auto
         `}
       >

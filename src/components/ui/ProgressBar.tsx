@@ -74,8 +74,8 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
         <div
           className={`
             h-full rounded-full
-            transition-all duration-[${AnimationTokens.durations.medium}]
-            ease-[${AnimationTokens.easings.decelerate}]
+            transition-all duration-[${AnimationTokens.durations.normal}]
+            ease-[${AnimationTokens.smooth}]
             ${getVariantStyles()}
             ${animated ? 'animate-pulse' : ''}
           `}

@@ -1,0 +1,240 @@
+version: '3.8'
+
+services:
+  # GameGains Backend - Optimized for Hetzner
+  gamegains-backend:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: production
+    container_name: gamegains-backend
+    restart: unless-stopped
+    deploy:
+      replicas: 4  # Scale for 10k users
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 4G
+        reservations:
+          cpus: '1.0'
+          memory: 2G
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first
+    environment:
+      - NODE_ENV=production
+      - PORT=8080
+      - HOST=0.0.0.0
+      # Hetzner-specific optimizations
+      - WORKER_PROCESSES=4
+      - MAX_CONNECTIONS_PER_WORKER=2500  # 10k total
+      - WEBSOCKET_WORKERS=8
+      - CLOUDFLARE_ZONE_ID=${CLOUDFLARE_ZONE_ID}
+      - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN}
+      # Performance tuning
+      - UV_THREADPOOL_SIZE=16
+      - NODE_OPTIONS="--max-old-space-size=3072"
+    env_file:
+      - ../.env.production
+    volumes:
+      - ../logs:/app/logs
+      - hetzner-cache:/tmp/cache
+    networks:
+      - gamegains-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    ulimits:
+      nofile: 65536  # High connection limit
+      nproc: 4096
+
+  # WebSocket Handler - Dedicated for real-time gaming
+  websocket-handler:
+    build:
+      context: ..
+      dockerfile: Dockerfile.websocket
+    container_name: gamegains-websocket
+    restart: unless-stopped
+    deploy:
+      replicas: 6  # Dedicated WebSocket pods
+      resources:
+        limits:
+          cpus: '1.5'
+          memory: 3G
+        reservations:
+          cpus: '0.5'
+          memory: 1G
+    environment:
+      - NODE_ENV=production
+      - PORT=8081
+      - WS_PORT=8082
+      - MAX_CONNECTIONS=2000  # Per pod
+      - REDIS_CLUSTER_MODE=false
+    env_file:
+      - ../.env.production
+    volumes:
+      - ../logs:/app/logs
+      - hetzner-cache:/tmp/cache
+    networks:
+      - gamegains-network
+    depends_on:
+      - gamegains-backend
+    ulimits:
+      nofile: 65536
+
+  # HAProxy Load Balancer - Hetzner optimized
+  haproxy:
+    image: haproxy:2.8-alpine
+    container_name: gamegains-haproxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8404:8404"  # Stats
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./ssl:/etc/ssl/certs:ro
+      - ../logs/haproxy:/var/log/haproxy
+    networks:
+      - gamegains-network
+    depends_on:
+      - gamegains-backend
+      - websocket-handler
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+    sysctls:
+      - net.ipv4.ip_unprivileged_port_start=0
+    ulimits:
+      nofile: 65536
+
+  # Redis for Session Management (minimal usage due to on-chain storage)
+  redis:
+    image: redis:7-alpine
+    container_name: gamegains-redis
+    restart: unless-stopped
+    command: >
+      redis-server 
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --save ""
+      --appendonly no
+      --tcp-keepalive 60
+      --timeout 30
+    volumes:
+      - redis-data:/data
+    networks:
+      - gamegains-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Prometheus Monitoring
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: gamegains-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'  # 7 days only
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+      - '--web.enable-admin-api'
+    networks:
+      - gamegains-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 1G
+
+  # Grafana Dashboard
+  grafana:
+    image: grafana/grafana:latest
+    container_name: gamegains-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+    networks:
+      - gamegains-network
+    depends_on:
+      - prometheus
+
+  # Cloudflare Tunnel (Optional - for extra security)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: gamegains-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    networks:
+      - gamegains-network
+    depends_on:
+      - haproxy
+
+volumes:
+  redis-data:
+    driver: local
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
+  hetzner-cache:
+    driver: local
+
+networks:
+  gamegains-network:
+    driver: bridge
+    driver_opts:
+      com.docker.network.driver.mtu: 1500
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+# Hetzner-specific performance settings
+x-hetzner-optimizations: &hetzner-opts
+  sysctls:
+    - net.core.somaxconn=65535
+    - net.ipv4.tcp_max_syn_backlog=65535
+    - net.ipv4.tcp_fin_timeout=30
+    - net.ipv4.tcp_keepalive_time=120
+    - net.ipv4.tcp_keepalive_intvl=30
+    - net.ipv4.tcp_keepalive_probes=3
+    - net.ipv4.ip_local_port_range=1024 65535
+  ulimits:
+    nproc: 65535
+    nofile: 65535

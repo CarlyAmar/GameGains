@@ -5,15 +5,16 @@ import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import Homepage from './pages/Homepage';
-import VaultsPage from './pages/VaultsPage';
-import GamePage from './pages/GamePage';
-import TradingPage from './pages/TradingPage';
+import EnhancedVaultsPage from './pages/EnhancedVaultsPage';
+import UnifiedGamePage from './pages/UnifiedGamePage';
+import EnhancedTradingPage from './pages/EnhancedTradingPage';
 import StreamerBetting from './pages/StreamerBetting';
 import Leaderboard from './pages/Leaderboard';
 import VIPDashboard from './pages/VIPDashboard';
 import ChallengesPage from './pages/ChallengesPage';
 import ReplaysPage from './pages/ReplaysPage';
-import { WalletProvider } from './contexts/WalletContext';
+import SettingsPage from './pages/SettingsPage';
+import { SecureWalletProvider } from './contexts/SecureWalletProvider';
 
 function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -23,7 +24,7 @@ function App() {
   };
 
   return (
-    <WalletProvider>
+    <SecureWalletProvider>
       <Router>
         <div 
           className="min-h-screen flex"
@@ -44,14 +45,15 @@ function App() {
             <main className="flex-1 overflow-y-auto">
               <Routes>
                 <Route path="/" element={<Homepage />} />
-                <Route path="/trading" element={<TradingPage />} />
-                <Route path="/vaults" element={<VaultsPage />} />
-                <Route path="/game/:gameId" element={<GamePage />} />
+                <Route path="/trading" element={<EnhancedTradingPage />} />
+                <Route path="/vaults" element={<EnhancedVaultsPage />} />
+                <Route path="/game/:gameId" element={<UnifiedGamePage />} />
                 <Route path="/challenges" element={<ChallengesPage />} />
                 <Route path="/streamer-betting" element={<StreamerBetting />} />
                 <Route path="/leaderboard" element={<Leaderboard />} />
                 <Route path="/vip" element={<VIPDashboard />} />
                 <Route path="/replays" element={<ReplaysPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
               </Routes>
             </main>
             
@@ -59,7 +61,7 @@ function App() {
           </div>
         </div>
       </Router>
-    </WalletProvider>
+    </SecureWalletProvider>
   );
 }
 

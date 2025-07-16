@@ -22,7 +22,7 @@ const Input: React.FC<InputProps> = ({
     switch (variant) {
       case 'crypto':
         return `
-          font-[${TypographyTokens.fontMono}]
+          font-[${TypographyTokens.fontSecondary}]
           text-[${ColorTokens.accentPrimary}]
           text-right
         `;
@@ -38,8 +38,8 @@ const Input: React.FC<InputProps> = ({
     rounded-lg
     text-[${ColorTokens.textPrimary}]
     placeholder-[${ColorTokens.textTertiary}]
-    transition-all duration-[${AnimationTokens.durations.small}]
-    ease-[${AnimationTokens.easings.standard}]
+    transition-all duration-[${AnimationTokens.durations.fast}]
+    ease-[${AnimationTokens.smooth}]
     focus:outline-none focus:ring-2 focus:ring-[${ColorTokens.accentPrimary}]
     focus:border-[${ColorTokens.accentPrimary}]
     disabled:opacity-50 disabled:cursor-not-allowed

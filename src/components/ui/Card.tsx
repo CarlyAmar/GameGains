@@ -49,8 +49,8 @@ const Card: React.FC<CardProps> = ({
 
   const baseStyles = `
     rounded-lg
-    transition-all duration-[${AnimationTokens.durations.small}]
-    ease-[${AnimationTokens.easings.standard}]
+    transition-all duration-[${AnimationTokens.durations.fast}]
+    ease-[${AnimationTokens.smooth}]
     ${hover ? `hover:bg-[${ColorTokens.bgTertiary}] hover:scale-[1.02] cursor-pointer` : ''}
     ${getVariantStyles()}
     ${getPaddingStyles()}

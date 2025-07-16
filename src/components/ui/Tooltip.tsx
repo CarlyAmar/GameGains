@@ -75,7 +75,7 @@ const Tooltip: React.FC<TooltipProps> = ({
       {isVisible && (
         <div className={`
           absolute z-50 ${getPositionStyles()}
-          animate-in fade-in zoom-in-95 duration-[${AnimationTokens.durations.small}]
+          animate-in fade-in zoom-in-95 duration-[${AnimationTokens.durations.fast}]
         `}>
           <div className={`
             px-3 py-2 text-sm

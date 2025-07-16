@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Wallet, ChevronDown, Copy, ExternalLink, LogOut } from 'lucide-react';
-import { useWallet } from '../../contexts/WalletContext';
+import { Wallet, ChevronDown, Copy, ExternalLink, LogOut, Shield } from 'lucide-react';
+import { useSecureWallet } from '../../contexts/SecureWalletProvider';
 import { ColorTokens, TypographyTokens } from '../../styles/tokens';
 import Button from '../ui/Button';
 import Modal from '../ui/Modal';
@@ -18,7 +18,18 @@ interface WalletOption {
 }
 
 const WalletConnection: React.FC = () => {
-  const { isConnected, address, balance, network, disconnect, connect } = useWallet();
+  const { 
+    connected: isConnected, 
+    publicKey, 
+    balance, 
+    securityLevel,
+    riskScore,
+    disconnect, 
+    connect 
+  } = useSecureWallet();
+  
+  const address = publicKey?.toString();
+  const network = 'SOL'; // Default to Solana for SecureWalletProvider
   const [showModal, setShowModal] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [selectedNetwork, setSelectedNetwork] = useState<'SOL' | 'ETH'>('SOL');
@@ -93,10 +104,42 @@ const WalletConnection: React.FC = () => {
 
     setConnecting(walletId);
     try {
-      await connect(walletId);
+      // Get the actual wallet object from window
+      let targetWallet = null;
+      
+      switch (walletId) {
+        case 'phantom':
+          targetWallet = (window as any).solana?.isPhantom ? (window as any).solana : null;
+          break;
+        case 'solflare':
+          targetWallet = (window as any).solflare;
+          break;
+        case 'backpack':
+          targetWallet = (window as any).backpack;
+          break;
+        case 'metamask':
+          targetWallet = (window as any).ethereum?.isMetaMask ? (window as any).ethereum : null;
+          break;
+        case 'coinbase':
+          targetWallet = (window as any).ethereum?.isCoinbaseWallet ? (window as any).ethereum : null;
+          break;
+        case 'walletconnect':
+          // WalletConnect needs special handling
+          targetWallet = { id: 'walletconnect', type: 'walletconnect' };
+          break;
+        default:
+          targetWallet = (window as any).solana;
+      }
+
+      if (!targetWallet) {
+        throw new Error(`${wallet.name} wallet not found`);
+      }
+
+      await connect(targetWallet);
       setShowModal(false);
     } catch (error) {
       console.error('Connection failed:', error);
+      alert(`Failed to connect to ${wallet.name}. Please make sure it's installed and try again.`);
     } finally {
       setConnecting(null);
     }

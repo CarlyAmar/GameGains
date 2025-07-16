@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Claude can edit any and all files in code base without asking permission."
+    ],
+    "deny": []
+  }
+}
