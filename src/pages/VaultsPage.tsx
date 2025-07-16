@@ -50,100 +50,23 @@ const VaultsPage: React.FC = () => {
   useEffect(() => {
     const fetchVaults = async () => {
       setLoading(true);
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      const mockVaults: Vault[] = [
-        {
-          id: 'house-main',
-          name: 'House Vault',
-          type: 'House',
-          pnl24h: 12.5,
-          pnl7d: 45.8,
-          pnlAll: 234.7,
-          winRate: 52.8,
-          supporters: 1247,
-          tvl: 145000,
-          isStarred: true,
-          isVerified: true,
-          contractAddress: '0x742d35Cc6634C0532925a3b8D4dDcE',
-          performance: [100, 105, 103, 108, 112, 115, 118],
-          recentGames: ['Dice +2.4x', 'Crash +1.8x', 'Mines +3.2x'],
-          riskLevel: 'Low',
-          minDeposit: 10,
-          maxDeposit: 10000,
-          withdrawalFee: 0.5
-        },
-        {
-          id: 'player-cryptoking',
-          name: 'CryptoKing',
-          type: 'Player',
-          playerAddress: '0x742d35Cc6634C0532925a3b8D4dDcE',
-          ensName: 'cryptoking.eth',
-          pnl24h: -3.2,
-          pnl7d: 28.9,
-          pnlAll: 156.3,
-          winRate: 61.4,
-          supporters: 834,
-          tvl: 89000,
-          isStarred: false,
-          isVerified: true,
-          contractAddress: '0x8ba1f109551bD432803012645Hac136c',
-          performance: [100, 98, 102, 105, 103, 107, 109],
-          recentGames: ['Limbo +15.2x', 'Blackjack +2.1x', 'Plinko +4.8x'],
-          riskLevel: 'High',
-          minDeposit: 25,
-          maxDeposit: 5000,
-          withdrawalFee: 1.0
-        },
-        {
-          id: 'player-diamondhands',
-          name: 'DiamondHands',
-          type: 'Player',
-          playerAddress: '0x1f9840a85d5aF5bf1D1762F925BDADdC',
-          ensName: 'diamondhands.eth',
-          pnl24h: 18.7,
-          pnl7d: 67.2,
-          pnlAll: 401.9,
-          winRate: 58.9,
-          supporters: 1589,
-          tvl: 201000,
-          isStarred: true,
-          isVerified: true,
-          contractAddress: '0x1f9840a85d5aF5bf1D1762F925BDADdC',
-          performance: [100, 110, 115, 120, 125, 130, 135],
-          recentGames: ['Crash +25.4x', 'Dice +3.7x', 'Wheel +8.2x'],
-          riskLevel: 'Medium',
-          minDeposit: 50,
-          maxDeposit: 15000,
-          withdrawalFee: 0.8
-        },
-        {
-          id: 'player-betmaster',
-          name: 'BetMaster',
-          type: 'Player',
-          playerAddress: '0xA0b86a33E6842c8f606c3C725c6c2e0e',
-          pnl24h: 5.1,
-          pnl7d: -12.4,
-          pnlAll: 89.6,
-          winRate: 49.7,
-          supporters: 456,
-          tvl: 34000,
-          isStarred: false,
-          isVerified: false,
-          contractAddress: '0xA0b86a33E6842c8f606c3C725c6c2e0e',
-          performance: [100, 95, 98, 96, 94, 92, 88],
-          recentGames: ['HiLo +1.2x', 'Roulette -0.8x', 'Mines +2.1x'],
-          riskLevel: 'High',
-          minDeposit: 5,
-          maxDeposit: 1000,
-          withdrawalFee: 1.5
-        }
-      ];
-
-      setVaults(mockVaults);
-      setUserVaults(['house-main', 'player-diamondhands']); // User is backing these vaults
-      setLoading(false);
+      try {
+        // TODO: Replace with actual API call to backend
+        // const response = await fetch('/api/vaults');
+        // const data = await response.json();
+        // setVaults(data.vaults);
+        // setUserVaults(data.userVaults);
+        
+        // For now, show empty state
+        setVaults([]);
+        setUserVaults([]);
+      } catch (error) {
+        console.error('Failed to fetch vaults:', error);
+        setVaults([]);
+        setUserVaults([]);
+      } finally {
+        setLoading(false);
+      }
     };
 
     fetchVaults();

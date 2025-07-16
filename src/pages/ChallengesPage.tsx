@@ -1,61 +1,60 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Trophy, Clock, Users, DollarSign, Star, Target, Zap } from 'lucide-react';
+
+interface Challenge {
+  id: string;
+  title: string;
+  description: string;
+  prize: string;
+  participants: number;
+  timeLeft: string;
+  requirement: string;
+  progress: number;
+  status: 'active' | 'upcoming' | 'completed';
+  category: 'volume' | 'streak' | 'vault' | 'game';
+}
 
 const ChallengesPage: React.FC = () => {
   const [selectedTab, setSelectedTab] = useState('active');
+  const [challenges, setChallenges] = useState<Challenge[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({
+    activeChallenges: 0,
+    totalPrizes: '0 SOL',
+    participants: 0,
+    completed: 0
+  });
 
-  const challenges = [
-    {
-      id: 'weekly-high-roller',
-      title: 'Weekly High Roller',
-      description: 'Highest total wagered amount this week',
-      prize: '5 ETH + Diamond Badge',
-      participants: 1247,
-      timeLeft: '4d 12h',
-      requirement: 'Min 100 ETH wagered',
-      progress: 67,
-      status: 'active',
-      category: 'volume'
-    },
-    {
-      id: 'win-streak-master',
-      title: 'Win Streak Master',
-      description: 'Longest winning streak in any game',
-      prize: '3 ETH + Exclusive Avatar',
-      participants: 834,
-      timeLeft: '2d 8h',
-      requirement: 'Min 10 consecutive wins',
-      progress: 23,
-      status: 'active',
-      category: 'streak'
-    },
-    {
-      id: 'vault-champion',
-      title: 'Vault Champion',
-      description: 'Best vault performance this month',
-      prize: '10 ETH + VIP Status',
-      participants: 456,
-      timeLeft: '12d 4h',
-      requirement: 'Min 1000 USDC in vault',
-      progress: 89,
-      status: 'active',
-      category: 'vault'
-    },
-    {
-      id: 'dice-master',
-      title: 'Dice Master',
-      description: 'Win 100 dice games with 95%+ win chance',
-      prize: '2 ETH + Custom Dice',
-      participants: 2156,
-      timeLeft: '6d 15h',
-      requirement: '100 wins at 95%+ chance',
-      progress: 45,
-      status: 'active',
-      category: 'game'
-    }
-  ];
+  useEffect(() => {
+    const fetchChallenges = async () => {
+      setLoading(true);
+      try {
+        // TODO: Replace with actual API call to backend
+        // const response = await fetch('/api/challenges');
+        // const data = await response.json();
+        // setChallenges(data.challenges);
+        // setStats(data.stats);
+        
+        // For now, show empty state
+        setChallenges([]);
+        setStats({
+          activeChallenges: 0,
+          totalPrizes: '0 SOL',
+          participants: 0,
+          completed: 0
+        });
+      } catch (error) {
+        console.error('Failed to fetch challenges:', error);
+        setChallenges([]);
+      } finally {
+        setLoading(false);
+      }
+    };
 
-  const ChallengeCard = ({ challenge }: { challenge: typeof challenges[0] }) => (
+    fetchChallenges();
+  }, []);
+
+  const ChallengeCard = ({ challenge }: { challenge: Challenge }) => (
     <div className="bg-gray-800 rounded-xl p-6 border border-gray-700 hover:border-[#FFD300] transition-all duration-300">
       <div className="flex items-start justify-between mb-4">
         <div className="flex items-center space-x-3">
@@ -125,22 +124,22 @@ const ChallengesPage: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
         <div className="bg-gray-800 rounded-lg p-6 text-center border border-gray-700">
           <Trophy className="w-8 h-8 text-[#FFD300] mx-auto mb-2" />
-          <div className="text-2xl font-bold text-[#FFD300] mb-1">24</div>
+          <div className="text-2xl font-bold text-[#FFD300] mb-1">{stats.activeChallenges}</div>
           <div className="text-sm text-[#AAAAAA]">Active Challenges</div>
         </div>
         <div className="bg-gray-800 rounded-lg p-6 text-center border border-gray-700">
           <DollarSign className="w-8 h-8 text-[#FFD300] mx-auto mb-2" />
-          <div className="text-2xl font-bold text-[#FFD300] mb-1">47 ETH</div>
+          <div className="text-2xl font-bold text-[#FFD300] mb-1">{stats.totalPrizes}</div>
           <div className="text-sm text-[#AAAAAA]">Total Prizes</div>
         </div>
         <div className="bg-gray-800 rounded-lg p-6 text-center border border-gray-700">
           <Users className="w-8 h-8 text-[#FFD300] mx-auto mb-2" />
-          <div className="text-2xl font-bold text-[#FFD300] mb-1">8,934</div>
+          <div className="text-2xl font-bold text-[#FFD300] mb-1">{stats.participants.toLocaleString()}</div>
           <div className="text-sm text-[#AAAAAA]">Participants</div>
         </div>
         <div className="bg-gray-800 rounded-lg p-6 text-center border border-gray-700">
           <Star className="w-8 h-8 text-[#FFD300] mx-auto mb-2" />
-          <div className="text-2xl font-bold text-[#FFD300] mb-1">156</div>
+          <div className="text-2xl font-bold text-[#FFD300] mb-1">{stats.completed}</div>
           <div className="text-sm text-[#AAAAAA]">Completed</div>
         </div>
       </div>
@@ -167,11 +166,24 @@ const ChallengesPage: React.FC = () => {
       </div>
 
       {/* Challenges Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {challenges.map((challenge) => (
-          <ChallengeCard key={challenge.id} challenge={challenge} />
-        ))}
-      </div>
+      {loading ? (
+        <div className="text-center py-12">
+          <div className="animate-spin w-8 h-8 border-2 border-[#FFD300] border-t-transparent rounded-full mx-auto mb-4"></div>
+          <p className="text-[#AAAAAA]">Loading challenges...</p>
+        </div>
+      ) : challenges.length === 0 ? (
+        <div className="text-center py-12">
+          <Trophy className="w-16 h-16 text-gray-600 mx-auto mb-4" />
+          <p className="text-xl text-gray-400 mb-2">No Challenges Available</p>
+          <p className="text-sm text-gray-500">New challenges will be added soon. Check back later!</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {challenges.map((challenge) => (
+            <ChallengeCard key={challenge.id} challenge={challenge} />
+          ))}
+        </div>
+      )}
 
       {/* How Challenges Work */}
       <div className="mt-16 bg-gray-800 rounded-xl p-8 border border-gray-700">
@@ -203,7 +215,7 @@ const ChallengesPage: React.FC = () => {
               <Trophy className="w-6 h-6 text-black" />
             </div>
             <h3 className="text-lg font-semibold mb-2">Win Prizes</h3>
-            <p className="text-[#AAAAAA] text-sm">Earn ETH, NFTs, and exclusive badges based on your rank.</p>
+            <p className="text-[#AAAAAA] text-sm">Earn SOL, NFTs, and exclusive badges based on your rank.</p>
           </div>
         </div>
       </div>

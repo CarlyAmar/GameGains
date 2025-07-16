@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Trophy, TrendingUp, TrendingDown, Star, Crown, Medal, Award, Users, DollarSign, Target, Zap } from 'lucide-react';
-import { useWallet } from '../contexts/WalletContext';
+import { useSecureWallet } from '../contexts/SecureWalletProvider';
 
 interface LeaderboardEntry {
   rank: number;
@@ -33,7 +33,7 @@ interface Challenge {
 }
 
 const Leaderboard: React.FC = () => {
-  const { isConnected } = useWallet();
+  const { connected } = useSecureWallet();
   const [selectedPeriod, setSelectedPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'all-time'>('weekly');
   const [selectedMetric, setSelectedMetric] = useState<'profit' | 'volume' | 'streak' | 'roi' | 'vault' | 'streamer'>('profit');
   const [leaderboardData, setLeaderboardData] = useState<LeaderboardEntry[]>([]);
@@ -41,136 +41,28 @@ const Leaderboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [lastUpdate, setLastUpdate] = useState<Date>(new Date());
 
-  // Simulated real-time updates every 10 minutes
+  // Real-time updates every 10 minutes
   useEffect(() => {
     const fetchLeaderboardData = async () => {
       setLoading(true);
-      // Simulate API call to backend
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      const mockData: LeaderboardEntry[] = [
-        {
-          rank: 1,
-          previousRank: 2,
-          walletAddress: '0x742d35Cc6634C0532925a3b8D4dDcE',
-          ensName: 'cryptoking.eth',
-          avatar: 'CK',
-          totalProfit: 45678.90,
-          wageredVolume: 234567.89,
-          winStreak: 23,
-          roi: 18.4,
-          vaultROI: 234.7,
-          streamerAccuracy: 87.5,
-          tier: 'Diamond',
-          badge: 'crown',
-          recentActivity: ['Won 15.2x on Limbo', 'Backed DiamondVault +12%', 'Predicted CryptoAce correctly']
-        },
-        {
-          rank: 2,
-          previousRank: 1,
-          walletAddress: '0x8ba1f109551bD432803012645Hac136c',
-          ensName: 'diamondhands.eth',
-          avatar: 'DH',
-          totalProfit: 38921.45,
-          wageredVolume: 198765.43,
-          winStreak: 15,
-          roi: 16.2,
-          vaultROI: 189.3,
-          streamerAccuracy: 82.1,
-          tier: 'Diamond',
-          badge: 'medal',
-          recentActivity: ['Hit 50x on Crash', 'Vault performance +8%', 'Weekly challenge winner']
-        },
-        {
-          rank: 3,
-          previousRank: 4,
-          walletAddress: '0x1f9840a85d5aF5bf1D1762F925BDADdC',
-          avatar: 'BM',
-          totalProfit: 32456.78,
-          wageredVolume: 156789.12,
-          winStreak: 31,
-          roi: 14.7,
-          vaultROI: 156.8,
-          streamerAccuracy: 79.3,
-          tier: 'Platinum',
-          badge: 'trophy',
-          recentActivity: ['31-game win streak', 'Mines expert run', 'Top vault supporter']
-        },
-        {
-          rank: 4,
-          previousRank: 3,
-          walletAddress: '0xA0b86a33E6842c8f606c3C725c6c2e0e',
-          avatar: 'LS',
-          totalProfit: 28934.12,
-          wageredVolume: 134567.89,
-          winStreak: 8,
-          roi: 13.1,
-          vaultROI: 142.3,
-          streamerAccuracy: 75.8,
-          tier: 'Platinum',
-          badge: 'star',
-          recentActivity: ['Lucky Plinko drop', 'Consistent vault gains', 'Streamer bet winner']
-        },
-        {
-          rank: 5,
-          previousRank: 6,
-          walletAddress: '0x514910771AF9Ca656af840dff83E8264',
-          avatar: 'GG',
-          totalProfit: 26789.34,
-          wageredVolume: 123456.78,
-          winStreak: 19,
-          roi: 12.8,
-          vaultROI: 134.7,
-          streamerAccuracy: 73.2,
-          tier: 'Gold',
-          badge: 'award',
-          recentActivity: ['Blackjack master', 'Vault diversification', 'Challenge participant']
-        }
-      ];
-
-      const mockChallenges: Challenge[] = [
-        {
-          id: 'weekly-high-roller',
-          title: 'Weekly High Roller',
-          description: 'Highest total wagered amount this week',
-          type: 'weekly',
-          prize: '5 ETH + Diamond Badge',
-          participants: 1247,
-          timeLeft: '4d 12h',
-          progress: 67,
-          requirement: 'Min 100 ETH wagered',
-          isActive: true
-        },
-        {
-          id: 'win-streak-master',
-          title: 'Win Streak Master',
-          description: 'Longest winning streak in any game',
-          type: 'daily',
-          prize: '3 ETH + Exclusive Avatar',
-          participants: 834,
-          timeLeft: '18h 23m',
-          progress: 23,
-          requirement: 'Min 10 consecutive wins',
-          isActive: true
-        },
-        {
-          id: 'vault-champion',
-          title: 'Vault Champion',
-          description: 'Best vault performance this month',
-          type: 'monthly',
-          prize: '10 ETH + VIP Status',
-          participants: 456,
-          timeLeft: '12d 4h',
-          progress: 89,
-          requirement: 'Min 1000 USDC in vault',
-          isActive: true
-        }
-      ];
-
-      setLeaderboardData(mockData);
-      setChallenges(mockChallenges);
-      setLastUpdate(new Date());
-      setLoading(false);
+      // TODO: Replace with actual API call to backend
+      try {
+        // const response = await fetch('/api/leaderboard');
+        // const data = await response.json();
+        // setLeaderboardData(data.leaderboard);
+        // setChallenges(data.challenges);
+        
+        // For now, show empty state
+        setLeaderboardData([]);
+        setChallenges([]);
+        setLastUpdate(new Date());
+      } catch (error) {
+        console.error('Failed to fetch leaderboard data:', error);
+        setLeaderboardData([]);
+        setChallenges([]);
+      } finally {
+        setLoading(false);
+      }
     };
 
     fetchLeaderboardData();
@@ -210,13 +102,13 @@ const Leaderboard: React.FC = () => {
 
   const getMetricValue = (entry: LeaderboardEntry, metric: string) => {
     switch (metric) {
-      case 'profit': return `$${entry.totalProfit.toLocaleString()}`;
-      case 'volume': return `$${entry.wageredVolume.toLocaleString()}`;
+      case 'profit': return `${entry.totalProfit.toLocaleString()} SOL`;
+      case 'volume': return `${entry.wageredVolume.toLocaleString()} SOL`;
       case 'streak': return `${entry.winStreak} wins`;
       case 'roi': return `${entry.roi}%`;
       case 'vault': return `${entry.vaultROI}%`;
       case 'streamer': return `${entry.streamerAccuracy}%`;
-      default: return `$${entry.totalProfit.toLocaleString()}`;
+      default: return `${entry.totalProfit.toLocaleString()} SOL`;
     }
   };
 
@@ -292,6 +184,12 @@ const Leaderboard: React.FC = () => {
                 <div className="p-8 text-center">
                   <div className="animate-spin w-8 h-8 border-2 border-[#FFD300] border-t-transparent rounded-full mx-auto mb-4"></div>
                   <p className="text-[#AAAAAA]">Loading leaderboard...</p>
+                </div>
+              ) : leaderboardData.length === 0 ? (
+                <div className="p-8 text-center">
+                  <Trophy className="w-16 h-16 text-gray-600 mx-auto mb-4" />
+                  <p className="text-xl text-gray-400 mb-2">No Leaderboard Data</p>
+                  <p className="text-sm text-gray-500">Leaderboard will populate as players start competing</p>
                 </div>
               ) : (
                 <div className="divide-y divide-gray-700">
@@ -381,63 +279,71 @@ const Leaderboard: React.FC = () => {
             <div className="bg-gray-800 rounded-xl p-6">
               <h2 className="text-xl font-bold text-[#FFD300] mb-4">Active Challenges</h2>
               <div className="space-y-4">
-                {challenges.filter(c => c.isActive).map((challenge) => (
-                  <div key={challenge.id} className="bg-gray-700 rounded-lg p-4">
-                    <div className="flex items-start justify-between mb-2">
-                      <h3 className="font-semibold text-lg">{challenge.title}</h3>
-                      <div className={`px-2 py-1 rounded text-xs font-medium ${
-                        challenge.type === 'daily' ? 'bg-green-900 text-green-300' :
-                        challenge.type === 'weekly' ? 'bg-blue-900 text-blue-300' :
-                        'bg-purple-900 text-purple-300'
-                      }`}>
-                        {challenge.type.toUpperCase()}
-                      </div>
-                    </div>
-                    <p className="text-sm text-[#AAAAAA] mb-3">{challenge.description}</p>
-                    
-                    {/* Progress Bar */}
-                    <div className="mb-3">
-                      <div className="flex justify-between text-xs mb-1">
-                        <span className="text-[#AAAAAA]">Progress</span>
-                        <span className="text-[#FFD300]">{challenge.progress}%</span>
-                      </div>
-                      <div className="w-full bg-gray-600 rounded-full h-2">
-                        <div 
-                          className="bg-gradient-to-r from-[#FFD300] to-orange-500 h-2 rounded-full transition-all duration-300"
-                          style={{ width: `${challenge.progress}%` }}
-                        />
-                      </div>
-                    </div>
-                    
-                    <div className="space-y-2 text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-[#AAAAAA]">Prize:</span>
-                        <span className="text-[#FFD300] font-semibold">{challenge.prize}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#AAAAAA]">Participants:</span>
-                        <span className="text-white">{challenge.participants.toLocaleString()}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#AAAAAA]">Time Left:</span>
-                        <span className="text-orange-400">{challenge.timeLeft}</span>
-                      </div>
-                    </div>
-                    
-                    <div className="text-xs text-[#AAAAAA] mt-2 p-2 bg-gray-600 rounded">
-                      <strong>Requirement:</strong> {challenge.requirement}
-                    </div>
-                    
-                    <button className="w-full bg-[#FFD300] text-black px-4 py-2 rounded font-semibold hover:bg-orange-500 transition-colors mt-3 text-sm">
-                      Join Challenge
-                    </button>
+                {challenges.filter(c => c.isActive).length === 0 ? (
+                  <div className="text-center py-8">
+                    <Target className="w-12 h-12 text-gray-600 mx-auto mb-4" />
+                    <p className="text-gray-400 mb-2">No Active Challenges</p>
+                    <p className="text-sm text-gray-500">New challenges will appear here</p>
                   </div>
-                ))}
+                ) : (
+                  challenges.filter(c => c.isActive).map((challenge) => (
+                    <div key={challenge.id} className="bg-gray-700 rounded-lg p-4">
+                      <div className="flex items-start justify-between mb-2">
+                        <h3 className="font-semibold text-lg">{challenge.title}</h3>
+                        <div className={`px-2 py-1 rounded text-xs font-medium ${
+                          challenge.type === 'daily' ? 'bg-green-900 text-green-300' :
+                          challenge.type === 'weekly' ? 'bg-yellow-900 text-yellow-300' :
+                          'bg-purple-900 text-purple-300'
+                        }`}>
+                          {challenge.type.toUpperCase()}
+                        </div>
+                      </div>
+                      <p className="text-sm text-[#AAAAAA] mb-3">{challenge.description}</p>
+                      
+                      {/* Progress Bar */}
+                      <div className="mb-3">
+                        <div className="flex justify-between text-xs mb-1">
+                          <span className="text-[#AAAAAA]">Progress</span>
+                          <span className="text-[#FFD300]">{challenge.progress}%</span>
+                        </div>
+                        <div className="w-full bg-gray-600 rounded-full h-2">
+                          <div 
+                            className="bg-gradient-to-r from-[#FFD300] to-orange-500 h-2 rounded-full transition-all duration-300"
+                            style={{ width: `${challenge.progress}%` }}
+                          />
+                        </div>
+                      </div>
+                      
+                      <div className="space-y-2 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-[#AAAAAA]">Prize:</span>
+                          <span className="text-[#FFD300] font-semibold">{challenge.prize}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#AAAAAA]">Participants:</span>
+                          <span className="text-white">{challenge.participants.toLocaleString()}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#AAAAAA]">Time Left:</span>
+                          <span className="text-orange-400">{challenge.timeLeft}</span>
+                        </div>
+                      </div>
+                      
+                      <div className="text-xs text-[#AAAAAA] mt-2 p-2 bg-gray-600 rounded">
+                        <strong>Requirement:</strong> {challenge.requirement}
+                      </div>
+                      
+                      <button className="w-full bg-[#FFD300] text-black px-4 py-2 rounded font-semibold hover:bg-orange-500 transition-colors mt-3 text-sm">
+                        Join Challenge
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
             {/* Personal Stats */}
-            {isConnected && (
+            {connected && (
               <div className="bg-gray-800 rounded-xl p-6">
                 <h2 className="text-xl font-bold text-[#FFD300] mb-4">Your Stats</h2>
                 <div className="space-y-3">
@@ -447,7 +353,7 @@ const Leaderboard: React.FC = () => {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#AAAAAA]">Total Profit:</span>
-                    <span className="text-green-400 font-semibold">+$8,945</span>
+                    <span className="text-green-400 font-semibold">+894.5 SOL</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#AAAAAA]">Win Streak:</span>
@@ -474,7 +380,7 @@ const Leaderboard: React.FC = () => {
                   <div className="text-xs text-[#AAAAAA]">Active Players</div>
                 </div>
                 <div className="text-center">
-                  <div className="text-2xl font-bold text-[#FFD300]">$2.4M</div>
+                  <div className="text-2xl font-bold text-[#FFD300]">124K SOL</div>
                   <div className="text-xs text-[#AAAAAA]">Total Volume</div>
                 </div>
                 <div className="text-center">
