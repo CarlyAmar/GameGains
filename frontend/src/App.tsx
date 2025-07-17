@@ -15,6 +15,7 @@ import ChallengesPage from './pages/ChallengesPage';
 import ReplaysPage from './pages/ReplaysPage';
 import SettingsPage from './pages/SettingsPage';
 import { SecureWalletProvider } from './contexts/SecureWalletProvider';
+import BackendHealthCheck from './components/util/backendhealth';
 
 function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -22,6 +23,8 @@ function App() {
   const toggleSidebar = () => {
     setSidebarCollapsed(!sidebarCollapsed);
   };
+
+  const backend_url = "http://127.0.0.1:8000/api";
 
   return (
     <SecureWalletProvider>
@@ -41,7 +44,9 @@ function App() {
             ${sidebarCollapsed ? 'ml-16' : 'ml-80'}
           `}>
             <Header onToggleSidebar={toggleSidebar} />
-            
+
+            <BackendHealthCheck url={backend_url}/>
+
             <main className="flex-1 overflow-y-auto">
               <Routes>
                 <Route path="/" element={<Homepage />} />
