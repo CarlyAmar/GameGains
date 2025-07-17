@@ -1,8 +1,16 @@
 services:
-    gamegains:
+    frontend:
         network_mode: host
         build:
-            context: .
+            context: ./frontend/
             dockerfile: Dockerfile
         volumes:
-            - ./:/gamegains-r/
+            - ./frontend:/gamegains/frontend
+
+    backend:
+        network_mode: host
+        build:
+            context: ./backend
+            dockerfile: Dockerfile
+        volumes:
+            - ./backend/:/gamegains/backend
