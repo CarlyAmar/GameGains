@@ -1,0 +1,8 @@
+services:
+    gamegains:
+        network_mode: host
+        build:
+            context: .
+            dockerfile: Dockerfile
+        volumes:
+            - ./:/gamegains-r/
