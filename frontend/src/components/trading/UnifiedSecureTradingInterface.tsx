@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useSecureWallet, useSecurityMonitoring } from '../../contexts/SecureWalletProvider';
+import { useSecureWallet } from '../../contexts/SecureWalletProvider';
 
 interface TradingAccount {
   balance: number;
@@ -84,7 +84,6 @@ export const UnifiedSecureTradingInterface: React.FC = () => {
     reportSecurityEvent
   } = useSecureWallet();
 
-  const { isHighRisk, fraudAlerts } = useSecurityMonitoring();
 
   // Trading state
   const [tradingAccount, setTradingAccount] = useState<TradingAccount | null>(null);
@@ -130,7 +129,7 @@ export const UnifiedSecureTradingInterface: React.FC = () => {
   // Update trading restrictions based on security
   useEffect(() => {
     updateTradingRestrictions();
-  }, [securityLevel, riskScore, isHighRisk, fraudAlerts]);
+  }, [securityLevel, riskScore]);
 
   const initializeTradingInterface = useCallback(async () => {
     try {
@@ -327,7 +326,7 @@ export const UnifiedSecureTradingInterface: React.FC = () => {
     };
 
     // Apply restrictions based on security level and risk
-    if (securityLevel === 'none' || isHighRisk) {
+    if (securityLevel === 'none') {
       restrictions.restrictedActions.push('all');
       restrictions.maxOrderSize = 0;
       restrictions.maxPositionSize = 0;
@@ -341,15 +340,8 @@ export const UnifiedSecureTradingInterface: React.FC = () => {
       restrictions.maxPositionSize = 25;
     }
 
-    // Additional restrictions for fraud alerts
-    if (fraudAlerts.length > 0) {
-      restrictions.restrictedActions.push('high_risk_orders');
-      restrictions.requiresApproval = true;
-    }
-
     setTradingRestrictions(restrictions);
-    setSecurityWarnings(fraudAlerts);
-  }, [securityLevel, riskScore, isHighRisk, fraudAlerts]);
+  }, [securityLevel, riskScore]);
 
   const placeOrder = useCallback(async () => {
     if (!tradingEnabled || tradingRestrictions.restrictedActions.includes('all')) {

@@ -21,9 +21,7 @@ const WalletConnection: React.FC = () => {
   const { 
     connected: isConnected, 
     publicKey, 
-    balance, 
-    securityLevel,
-    riskScore,
+    balance,
     disconnect, 
     connect 
   } = useSecureWallet();
@@ -296,7 +294,7 @@ const WalletConnection: React.FC = () => {
         <div className="text-right">
           <div className={`
             text-lg font-bold text-[${ColorTokens.accentPrimary}]
-            font-[${TypographyTokens.fontMono}]
+            font-[${TypographyTokens.bodySmall}]
           `}>
             {balance.toFixed(4)} {network}
           </div>
@@ -367,7 +365,7 @@ const WalletConnection: React.FC = () => {
                 </div>
                 
                 <div className={`
-                  text-xs font-[${TypographyTokens.fontMono}] 
+                  text-xs font-[${TypographyTokens.bodySmall}] 
                   text-[${ColorTokens.textPrimary}] break-all
                   bg-[${ColorTokens.bgTertiary}] p-2 rounded
                 `}>

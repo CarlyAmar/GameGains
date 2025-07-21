@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useSecureWallet, useSecurityMonitoring } from '../../contexts/SecureWalletProvider';
+import { useSecureWallet } from '../../contexts/SecureWalletProvider';
 
 interface CrashGameState {
   roundId: string;
@@ -67,7 +67,6 @@ export const UnifiedSecureCrashGame: React.FC = () => {
     reportSecurityEvent
   } = useSecureWallet();
 
-  const { isHighRisk, fraudAlerts } = useSecurityMonitoring();
 
   const [gameState, setGameState] = useState<CrashGameState>({
     roundId: '',
@@ -108,7 +107,7 @@ export const UnifiedSecureCrashGame: React.FC = () => {
   // Security monitoring
   useEffect(() => {
     updateSecurityStatus();
-  }, [securityLevel, riskScore, fraudAlerts]);
+  }, [securityLevel, riskScore]);
 
   // Connection management with security validation
   useEffect(() => {
@@ -133,7 +132,7 @@ export const UnifiedSecureCrashGame: React.FC = () => {
   }, [gameState.status]);
 
   const updateSecurityStatus = useCallback(() => {
-    const canPlay = authenticated && securityLevel !== 'none' && !isHighRisk;
+    const canPlay = authenticated && securityLevel !== 'none';
     const restrictions: string[] = [];
 
     if (!authenticated) {
@@ -142,9 +141,6 @@ export const UnifiedSecureCrashGame: React.FC = () => {
     if (securityLevel === 'none') {
       restrictions.push('Security verification required');
     }
-    if (isHighRisk) {
-      restrictions.push('High risk - account under review');
-    }
     if (riskScore > 75) {
       restrictions.push('Enhanced security monitoring active');
     }
@@ -152,11 +148,11 @@ export const UnifiedSecureCrashGame: React.FC = () => {
     setSecurityStatus({
       securityLevel,
       riskScore,
-      warnings: fraudAlerts,
+      warnings: [],
       canPlay,
       restrictions
     });
-  }, [authenticated, securityLevel, riskScore, isHighRisk, fraudAlerts]);
+  }, [authenticated, securityLevel, riskScore]);
 
   const connectToSecureGameServer = useCallback(async () => {
     if (!publicKey || !authenticated) return;
