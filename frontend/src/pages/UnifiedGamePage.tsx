@@ -5,7 +5,6 @@ import { useSecureWallet } from '../contexts/SecureWalletProvider';
 
 // Import Enhanced Game Components
 import { UnifiedSecureCrashGame } from '../components/games/UnifiedSecureCrashGame';
-import EnhancedBlackjackGame from '../components/games/EnhancedBlackjackGame';
 import SimpleBlackjackGame from '../components/games/SimpleBlackjackGame';
 import EnhancedPlinkoGame from '../components/games/EnhancedPlinkoGame';
 import EnhancedRouletteGame from '../components/games/EnhancedRouletteGame';
