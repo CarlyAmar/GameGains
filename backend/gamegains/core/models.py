@@ -32,7 +32,10 @@ class BlackjackSerializer(serializers.ModelSerializer):
     """
     class Meta:
         model = 'BlackJack'
-        fields = ['id', 'name', 'bet', 'dealer_hand', 'player_hand', 'status', 'created_at', 'updated_at']
+        fields = [
+            'id', 'wallet', 'bet', 'hits', 'doubledown', 
+            'won', 'finished', 'created_at', 'updated_at'
+        ]
 
 class BlackJack(GameCommonFields):
     """
@@ -62,3 +65,15 @@ class BlackJack(GameCommonFields):
             finished=self.finished
         )
         return bj
+
+    def set_state(self, game: BlackJackGame):
+        """
+        Sets the game state from a BlackJackGame instance.
+        This will update the model fields accordingly.
+        """
+        self.hits = game.hits
+        self.doubledown = game.doubledown
+        self.finished = game.finished
+        if game.finished:
+            self.won = game._won
+        self.save()

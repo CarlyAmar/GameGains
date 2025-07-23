@@ -21,7 +21,7 @@ class BlackJack:
     @property
     def won(self) -> bool:
         return self._won
-    
+
     def deal_initial_cards(self):
         self.player_hand.append(self.deck.deal())
         self.dealer_hand.append(self.deck.deal())
