@@ -16,3 +16,4 @@ services:
             dockerfile: Dockerfile
         volumes:
             - ./backend/:/gamegains/backend
+            - ~/.config/solana:/solana:ro

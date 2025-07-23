@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Play, RotateCcw, Spade, Heart, Diamond, Club } from 'lucide-react';
 import { useSecureWallet } from '../../contexts/SecureWalletProvider';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
+import axios from 'axios';
 
 interface PlayingCard {
   suit: 'hearts' | 'diamonds' | 'clubs' | 'spades';
@@ -11,61 +12,164 @@ interface PlayingCard {
   faceUp: boolean;
 }
 
+const str_to_card = (card_str: string): PlayingCard => {
+  // Extract suit (last character)
+  const suitChar = card_str.slice(-1).toLowerCase();
+
+  // Extract value (everything except last character)
+  const valueStr = card_str.slice(0, -1);
+
+  // Map suit character to full suit name
+  const suitMap: { [key: string]: PlayingCard['suit'] } = {
+    'h': 'hearts',
+    'd': 'diamonds',
+    'c': 'clubs',
+    's': 'spades'
+  };
+
+  const suit = suitMap[suitChar];
+  if (!suit) {
+    throw new Error(`Invalid suit: ${suitChar}`);
+  }
+
+  // Parse value
+  let value: number;
+  let display: string;
+
+  if (valueStr === 'A') {
+    value = 1;
+    display = 'A';
+  } else if (valueStr === 'J') {
+    value = 11;
+    display = 'J';
+  } else if (valueStr === 'Q') {
+    value = 12;
+    display = 'Q';
+  } else if (valueStr === 'K') {
+    value = 13;
+    display = 'K';
+  } else {
+    value = parseInt(valueStr);
+    display = valueStr;
+    if (isNaN(value) || value < 2 || value > 10) {
+      throw new Error(`Invalid card value: ${valueStr}`);
+    }
+  }
+
+  return { suit, value, rank: display, faceUp: true };
+}
+
+interface GameState {
+  player_hand: Array<PlayingCard>;
+  dealer_hand: Array<PlayingCard>;
+  player_value: number;
+  dealer_value: number;
+  hits: number;
+  doubledown: boolean;
+  finished: boolean;
+  won: boolean;
+}
+
 const SimpleBlackjackGame: React.FC = () => {
-  const { connected, balance } = useSecureWallet();
+  const api_base = 'http://127.0.0.1:8000/api';
+  const { connected, balance, publicKey } = useSecureWallet();
+  
+  // Game metadata
+  const [gameID, setGameID] = useState<number | null>(null);
+
+  // Game state
+  const [gameStateBJ, setGameStateBJ] = useState<GameState>({
+    player_hand: [],
+    dealer_hand: [],
+    player_value: 0,
+    dealer_value: 0,
+    hits: 0,
+    doubledown: false,
+    finished: false,
+    won: false
+  });
+
+  useEffect(() => {
+    if (!gameID) 
+      return;
+    loadGameState();
+  }, [gameID, connected]);
+  
   const [betAmount, setBetAmount] = useState(0.1);
-  const [playerHand, setPlayerHand] = useState<PlayingCard[]>([]);
-  const [dealerHand, setDealerHand] = useState<PlayingCard[]>([]);
-  const [gameState, setGameState] = useState<'betting' | 'playing' | 'dealer' | 'finished'>('betting');
-  const [gameResult, setGameResult] = useState<'win' | 'lose' | 'push' | 'blackjack' | null>(null);
-  const [canHit, setCanHit] = useState(true);
-  const [canDouble, setCanDouble] = useState(true);
-
-  const createDeck = (): PlayingCard[] => {
-    const suits: ('hearts' | 'diamonds' | 'clubs' | 'spades')[] = ['hearts', 'diamonds', 'clubs', 'spades'];
-    const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-    const deck: PlayingCard[] = [];
-    
-    for (const suit of suits) {
-      for (const rank of ranks) {
-        let value = parseInt(rank);
-        if (rank === 'A') value = 11;
-        else if (['J', 'Q', 'K'].includes(rank)) value = 10;
-        
-        deck.push({ suit, rank, value, faceUp: true });
+ 
+  const createGame = (): void => {
+    axios.post(api_base+'/blackjack', {
+      key: publicKey?.toString(),
+      bet: betAmount
+    }).then(response => {
+      if (response.data.error || response.status !== 200) {
+        console.error("Error creating game:", response.data.error);
+        if (response.data.game_id) {
+          // will implicitly load the game state via useEffect
+          setGameID(response.data.game_id);
+          return;
+        }
+        alert(response.data.error);
+        return;
       }
-    }
-    
-    // Shuffle deck
-    for (let i = deck.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [deck[i], deck[j]] = [deck[j], deck[i]];
-    }
-    
-    return deck;
-  };
+      // will implicitly load the game state via useEffect
+      setGameID(response.data.game_id);
+    }).catch(error => {
+      console.error("Error creating game:", error);
+      alert("Failed to create game. Please try again.");
+    });
+  }
 
-  const calculateHandValue = (hand: PlayingCard[]): number => {
-    let value = 0;
-    let aces = 0;
-    
-    for (const card of hand) {
-      if (card.rank === 'A') {
-        aces++;
-        value += 11;
-      } else {
-        value += card.value;
-      }
+  const loadGameState = () => {
+    if (gameID === null) {
+      setGameStateBJ({
+        player_hand: [],
+        dealer_hand: [],
+        player_value: 0,
+        dealer_value: 0,
+        hits: 0,
+        doubledown: false,
+        finished: false,
+        won: false
+      })
     }
     
-    // Adjust for aces
-    while (value > 21 && aces > 0) {
-      value -= 10;
-      aces--;
-    }
-    
-    return value;
-  };
+    axios.get(`${api_base}/blackjack/${gameID}/`)
+      .then(response => {
+        const data = response.data.state;
+        console.log("Game state loaded:", data);
+        const player_hand_parsed = data.player_hand.map((card: string) => str_to_card(card));
+        const dealer_hand_parsed = data.dealer_hand.map((card: string) => str_to_card(card));
+        // If we have not finished, add a face-down ace of spades (the card itself does not matter)
+        if (!data.finished) {
+          dealer_hand_parsed.push({
+            suit: 'spades',
+            rank: 'A',
+            value: 11,
+            faceUp: false
+          })
+        }
+        setGameStateBJ({
+          player_hand: player_hand_parsed,
+          dealer_hand: dealer_hand_parsed,
+          player_value: data.player_value,
+          dealer_value: data.dealer_value,
+          hits: data.hits,
+          doubledown: data.doubledown,
+          finished: data.finished,
+          won: data.won          
+        })
+        console.log("Game state loaded successfully");
+      })
+      .catch(error => {
+        console.error("Error loading game state:", error);
+        console.error("Reason: ", error.response?.data || error.message);
+      });
+  }
+
+  const canDoubleDown = () => {
+    return gameStateBJ.hits === 0 && !gameStateBJ.doubledown && betAmount * 2 <= balance && !gameStateBJ.finished;
+  }
 
   const getSuitIcon = (suit: string, className: string = 'w-4 h-4') => {
     const color = suit === 'hearts' || suit === 'diamonds' ? 'text-red-500' : 'text-gray-800';
@@ -78,115 +182,47 @@ const SimpleBlackjackGame: React.FC = () => {
     }
   };
 
-  const dealInitialCards = () => {
-    const deck = createDeck();
-    const newPlayerHand = [deck[0], deck[2]];
-    const newDealerHand = [deck[1], { ...deck[3], faceUp: false }]; // Dealer's second card is face down
-    
-    setPlayerHand(newPlayerHand);
-    setDealerHand(newDealerHand);
-    setGameState('playing');
-    setGameResult(null);
-    setCanHit(true);
-    setCanDouble(true);
-    
-    // Check for blackjack
-    const playerValue = calculateHandValue(newPlayerHand);
-    const dealerValue = calculateHandValue([newDealerHand[0]]);
-    
-    if (playerValue === 21) {
-      // Player has blackjack
-      setGameState('finished');
-      setGameResult('blackjack');
-      console.log(`Blackjack! Won ${(betAmount * 2.5).toFixed(4)} SOL`);
+  const send_action = (action: string) => {
+    if (action !== 'hit' && action !== 'stand' && action !== 'double_down') {
+      console.error(`Invalid action: ${action}`);
+      return;
     }
-  };
+    axios.post(`${api_base}/blackjack/${gameID}/`, {
+      action: action,
+      key: publicKey
+    }).then(response => {
+      loadGameState();
+    }).catch(error => {
+      console.error(`Error ${action}ing:`, error);
+      alert(`Failed to ${action}. Please try again.`);
+    })
+  }
 
   const hit = () => {
-    if (gameState !== 'playing') return;
-    
-    const deck = createDeck();
-    const newCard = deck[Math.floor(Math.random() * deck.length)];
-    const newPlayerHand = [...playerHand, newCard];
-    setPlayerHand(newPlayerHand);
-    
-    const playerValue = calculateHandValue(newPlayerHand);
-    
-    if (playerValue > 21) {
-      setGameState('finished');
-      setGameResult('lose');
-      console.log(`Busted! Lost ${betAmount.toFixed(4)} SOL`);
-    } else if (playerValue === 21) {
-      stand();
-    }
-    
-    setCanDouble(false);
+    send_action('hit');
   };
 
   const stand = () => {
-    if (gameState !== 'playing') return;
-    
-    // Flip dealer's hidden card
-    const newDealerHand = dealerHand.map(card => ({ ...card, faceUp: true }));
-    setDealerHand(newDealerHand);
-    setGameState('dealer');
-    
-    // Dealer logic
-    setTimeout(() => {
-      dealerPlay(newDealerHand);
-    }, 1000);
-  };
-
-  const dealerPlay = (currentDealerHand: PlayingCard[]) => {
-    let dealerValue = calculateHandValue(currentDealerHand);
-    let newDealerHand = [...currentDealerHand];
-    
-    while (dealerValue < 17) {
-      const deck = createDeck();
-      const newCard = deck[Math.floor(Math.random() * deck.length)];
-      newDealerHand.push(newCard);
-      dealerValue = calculateHandValue(newDealerHand);
-      setDealerHand([...newDealerHand]);
-    }
-    
-    // Determine winner
-    const playerValue = calculateHandValue(playerHand);
-    
-    if (dealerValue > 21) {
-      setGameResult('win');
-      console.log(`Dealer busted! Won ${betAmount.toFixed(4)} SOL`);
-    } else if (dealerValue > playerValue) {
-      setGameResult('lose');
-      console.log(`Dealer wins! Lost ${betAmount.toFixed(4)} SOL`);
-    } else if (playerValue > dealerValue) {
-      setGameResult('win');
-      console.log(`Player wins! Won ${betAmount.toFixed(4)} SOL`);
-    } else {
-      setGameResult('push');
-      console.log(`Push! Bet returned`);
-    }
-    
-    setGameState('finished');
+    send_action('stand');
   };
 
   const double = () => {
-    if (gameState !== 'playing' || !canDouble) return;
-    
-    setBetAmount(prev => prev * 2);
-    hit();
-    if (calculateHandValue(playerHand) <= 21) {
-      stand();
-    }
+    send_action('double_down');
   };
 
   const resetGame = () => {
-    setPlayerHand([]);
-    setDealerHand([]);
-    setGameState('betting');
-    setGameResult(null);
-    setCanHit(true);
-    setCanDouble(true);
     setBetAmount(0.1);
+    setGameID(null);
+    setGameStateBJ({
+      player_hand: [],
+      dealer_hand: [],
+      player_value: 0,
+      dealer_value: 0,
+      hits: 0,
+      doubledown: false,
+      finished: false,
+      won: false
+    });
   };
 
   const renderCard = (card: PlayingCard, index: number) => {
@@ -221,6 +257,8 @@ const SimpleBlackjackGame: React.FC = () => {
     );
   };
 
+  console.log("Player hand: ", gameStateBJ.player_hand);
+
   return (
     <div className="min-h-screen bg-black text-white p-6">
       <div className="max-w-4xl mx-auto">
@@ -235,14 +273,11 @@ const SimpleBlackjackGame: React.FC = () => {
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-lg font-semibold text-gray-300">Dealer</h3>
                   <div className="text-lg font-bold text-yellow-400">
-                    {gameState === 'betting' || gameState === 'playing' ? 
-                      (dealerHand.length > 0 ? calculateHandValue([dealerHand[0]]) : 0) :
-                      calculateHandValue(dealerHand)
-                    }
+                    {gameStateBJ.dealer_value}
                   </div>
                 </div>
                 <div className="flex space-x-2 min-h-[6rem]">
-                  {dealerHand.map(renderCard)}
+                  {gameStateBJ.dealer_hand.map(renderCard)}
                 </div>
               </div>
 
@@ -251,19 +286,19 @@ const SimpleBlackjackGame: React.FC = () => {
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-lg font-semibold text-gray-300">Player</h3>
                   <div className="text-lg font-bold text-yellow-400">
-                    {calculateHandValue(playerHand)}
+                    {gameStateBJ.player_value}
                   </div>
                 </div>
                 <div className="flex space-x-2 min-h-[6rem]">
-                  {playerHand.map(renderCard)}
+                  {gameStateBJ.player_hand.map(renderCard)}
                 </div>
               </div>
 
               {/* Game Controls */}
               <div className="space-y-4">
-                {gameState === 'betting' && (
+                {gameID === null && (
                   <Button
-                    onClick={dealInitialCards}
+                    onClick={createGame}
                     disabled={!connected}
                     className="w-full"
                     icon={<Play className="w-4 h-4" />}
@@ -272,15 +307,15 @@ const SimpleBlackjackGame: React.FC = () => {
                   </Button>
                 )}
                 
-                {gameState === 'playing' && (
+                {!gameStateBJ.finished && gameID && (
                   <div className="grid grid-cols-2 gap-4">
-                    <Button onClick={hit} disabled={!canHit}>
+                    <Button onClick={hit} disabled={gameStateBJ.finished}>
                       Hit
                     </Button>
                     <Button onClick={stand}>
                       Stand
                     </Button>
-                    {canDouble && (
+                    {canDoubleDown() && (
                       <Button onClick={double} className="col-span-2">
                         Double Down
                       </Button>
@@ -288,16 +323,16 @@ const SimpleBlackjackGame: React.FC = () => {
                   </div>
                 )}
                 
-                {gameState === 'finished' && (
+                {gameStateBJ.finished && (
                   <div className="text-center">
                     <div className={`text-xl font-bold mb-4 ${
-                      gameResult === 'win' || gameResult === 'blackjack' ? 'text-green-400' :
-                      gameResult === 'lose' ? 'text-red-400' : 'text-yellow-400'
+                      gameStateBJ.won ? 'text-green-400' :
+                      !gameStateBJ.won ? 'text-red-400' : 'text-yellow-400'
                     }`}>
-                      {gameResult === 'win' && 'YOU WIN!'}
-                      {gameResult === 'lose' && 'YOU LOSE!'}
-                      {gameResult === 'push' && 'PUSH!'}
-                      {gameResult === 'blackjack' && 'BLACKJACK!'}
+                      {gameStateBJ.won && 'YOU WIN!'}
+                      {!gameStateBJ.won && 'YOU LOSE!'}
+                      {/* {gameResult === 'push' && 'PUSH!'}
+                      {gameResult === 'blackjack' && 'BLACKJACK!'} */}
                     </div>
                     <Button
                       onClick={resetGame}
@@ -313,7 +348,7 @@ const SimpleBlackjackGame: React.FC = () => {
 
           {/* Betting Panel */}
           <Card className="p-6">
-            <h3 className="text-xl font-bold text-yellow-400 mb-6">Betting</h3>
+            <h3 className="text-xl font-bold text-yellow-400 mb-6">Game: {gameID}</h3>
             
             {/* Balance */}
             <div className="bg-gray-800 rounded-lg p-4 mb-6">
@@ -334,7 +369,7 @@ const SimpleBlackjackGame: React.FC = () => {
                   step="0.01"
                   min="0.01"
                   max={connected ? balance : 0}
-                  disabled={gameState !== 'betting'}
+                  disabled={gameID !== null}
                   className="flex-1 px-3 py-2 bg-gray-800 border border-gray-600 rounded-lg text-white disabled:opacity-50"
                 />
                 <span className="text-gray-400">SOL</span>
@@ -342,21 +377,21 @@ const SimpleBlackjackGame: React.FC = () => {
               <div className="flex gap-2 mt-2">
                 <button
                   onClick={() => setBetAmount(0.1)}
-                  disabled={gameState !== 'betting'}
+                  disabled={gameID !== null}
                   className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50"
                 >
                   0.1
                 </button>
                 <button
                   onClick={() => setBetAmount(0.5)}
-                  disabled={gameState !== 'betting'}
+                  disabled={gameID !== null}
                   className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50"
                 >
                   0.5
                 </button>
                 <button
                   onClick={() => setBetAmount(1.0)}
-                  disabled={gameState !== 'betting'}
+                  disabled={gameID !== null}
                   className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50"
                 >
                   1.0

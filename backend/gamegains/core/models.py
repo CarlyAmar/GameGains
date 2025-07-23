@@ -17,10 +17,10 @@ class GameCommonFields(CommonFields):
     """
     Common fields for all game-related models.
     """
-    name = models.CharField(max_length=255)
-    user = models.ForeignKey(
-        'auth.User', on_delete=models.CASCADE, related_name='games'
-    )
+    # name = models.CharField(max_length=255)
+    # user = models.ForeignKey(
+    #     'auth.User', on_delete=models.CASCADE, related_name='games'
+    # )
 
     class Meta:
         abstract = True

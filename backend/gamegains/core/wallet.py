@@ -14,8 +14,18 @@ from solders.system_program import transfer, TransferParams
 from solders.transaction import VersionedTransaction
 from solders.message import MessageV0
 from solders.pubkey import Pubkey
+import logging
 
-_keypair_path = os.path.join(pathlib.Path.home(), ".config", "solana", "id.json")
+
+_keypair_path = None
+def _autodetect_path():
+    try:
+        _keypair_path = os.path.join(pathlib.Path.home(), ".config", "solana", "id.json")
+    except:
+        try:
+            _keypair_path = os.path.join('/', ".solana", "id.json")
+        except:
+            print("Failed to autodetect keypair path. Please set the _keypair_path variable manually.")
 
 class Wallet:
     """
@@ -38,18 +48,27 @@ class Wallet:
         self._client = Client(network.value)
         assert self._client.is_connected()
         if public_key is None:
+            if _keypair_path is None:
+                raise EnvironmentError("No public key provided and _keypair_path is not set. Please set the _keypair_path variable.")
             with open(_keypair_path, "r", encoding="utf-8") as f:
                 secret_key = json.load(f)
             self._keypair = Keypair.from_bytes(bytes(secret_key))
             self.public_key = self._keypair.pubkey()
         else:
             self._keypair = None
-            self.public_key = public_key
-        print(f"Using key: {self.public_key}")
+            self.public_key = public_key    
+            # validate
+            try:
+                Pubkey.from_string(public_key)
+            except ValueError as e:
+                logging.error(f"Invalid public key: {public_key}")
+                raise ValueError from e
+        logging.info(f"Wallet using key: {self.public_key}")
 
     def balance(self) -> int:
         """Returns wallet balance in lamports."""
-        resp = self._client.get_balance(self.public_key)
+        key = self.public_key if isinstance(self.public_key, Pubkey) else Pubkey.from_string(self.public_key)
+        resp = self._client.get_balance(key)
         return resp.value
 
     def send(self, sender: Union[str, None], reciever: Union[str, None], lamports: int) -> str:

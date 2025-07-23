@@ -17,6 +17,8 @@ class BlackJack:
 
         if hits > 0 or doubledown or finished:
             self.simulate(hits, doubledown, finished)
+        else:
+            self.deal_initial_cards()
 
     @property
     def won(self) -> bool:
@@ -29,13 +31,26 @@ class BlackJack:
         self.dealer_hand.append(self.deck.deal())
 
     def hit(self):
+        if self.finished:
+            raise ValueError("Game is already finished.")
+        if self.calculate_hand_value(self.player_hand) >= 21:
+            raise ValueError("You cannot hit, your hand value is already 21 or more.")
         self.player_hand.append(self.deck.deal())
         self.hits += 1
+        if self.calculate_hand_value(self.player_hand) > 21:
+            self.finish()
 
     def double_down(self):
-        if not self.doubledown:
-            self.hit()
-            self.doubledown = True
+        if self.finished:
+            raise ValueError("Game is already finished.")
+        if self.hits > 0:
+            raise ValueError("You can only double down on your first turn.")
+        if self.doubledown:
+            raise ValueError("You have already doubled down in this game.")
+        self.doubledown = True
+        self.hit()
+        if not self.finished:
+            self.finish()
 
     def finish(self):
         if self.finished:
@@ -106,17 +121,16 @@ class BlackJack:
         :param doubledown: Whether the player doubled down.
         """
         self.deck = Deck(self._seed)
-        self.hits = hits
-        self.doubledown = doubledown
         self.deal_initial_cards()
         
         if self.doubledown:
             self.double_down()
         else:
-            for _ in range(self.hits):
+            for _ in range(hits):
                 self.hit()
-        
-        if finished:
+        dealer_value = self.calculate_hand_value(self.dealer_hand)
+        player_value = self.calculate_hand_value(self.player_hand)
+        if not self.finished and (finished or player_value > 21 or dealer_value > 21):
             self.finish()
 
     def game_state_showing(self) -> dict:
@@ -125,9 +139,11 @@ class BlackJack:
         This will not include the dealer's hand, as it is hidden until the end.
         """
         dealer_showing = self.dealer_hand if self.finished else self.dealer_hand[:1]  # Show only one dealer card if not finished
+        player_encoded = [str(card) for card in self.player_hand]
+        dealer_encoded = [str(card) for card in dealer_showing]
         return {
-            "player_hand": [str(card) for card in self.player_hand],
-            "dealer_hand": dealer_showing,  # Show only one dealer card
+            "player_hand": player_encoded,
+            "dealer_hand": dealer_encoded,  # Show only one dealer card
             "player_value": self.calculate_hand_value(self.player_hand),
             "dealer_value": self.calculate_hand_value(dealer_showing),
             "hits": self.hits,

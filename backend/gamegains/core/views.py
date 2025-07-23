@@ -6,13 +6,15 @@ from .wallet import Wallet
 from .models import BlackJack
 from .blackjack import BlackJack as BlackJackGame
 import logging
-from solders.pubkey import PubKey
 from django.db import transaction
 from django.db.utils import IntegrityError
+import random
 
-
-wallet = Wallet(network=Wallet.Network.DEV)
-
+wallet = None
+try:
+    wallet = Wallet(network=Wallet.Network.DEV)
+except:
+    print("Failed to initialize wallet. Please check your configuration.")
 
 @ensure_csrf_cookie
 @api_view(["GET"])
@@ -41,10 +43,11 @@ def create_blackjack(request):
     key = request.data.get("key")
     if not key or not isinstance(key, str):
         return Response({"status": 400, "error": "Invalid or missing public key."})
-    try:
-        key = PubKey(key)
-    except ValueError:
-        return Response({"status": 400, "error": "Invalid public key format."})
+    # TODO: Validate the public key format
+    # try:
+    #     key = PubKey(key)
+    # except ValueError:
+    #     return Response({"status": 400, "error": "Invalid public key format."})
 
     # Check bet amount
     bet_amount = request.data.get("bet")
@@ -67,20 +70,36 @@ def create_blackjack(request):
     try:
         with transaction.atomic():
             # Re-check for active games inside the transaction
-            current_games = BlackJack.objects.select_for_update().filter(
+            current_games = BlackJack.objects.filter(
                 finished=False, wallet=key
-            ).exists()
+            ).all()
 
-            if current_games:
-                return Response({"status": 400, "error": "You already have an active game."})
+            if len(current_games) > 0:
+                return Response({
+                    "status": 400, 
+                    "error": "You already have an active game.", 
+                    "game_id": current_games[0].id
+                })
+            
+            #TODO: Remove this later in favor of a blockchain based approach
+            seed = random.randint(0, 2**31 - 1)  # Generate a random seed for the game
 
             bj = BlackJack.objects.create(
                 wallet=key,
                 bet=bet_amount,
-                seed=0,
+                seed=seed,
             )
+            bj.set_state(BlackJackGame(seed=bj.seed))  # Initialize the game state
+        
     except IntegrityError:
-        return Response({"status": 400, "error": "Game creation failed due to concurrent request."})
+        current_games = BlackJack.objects.filter(
+                finished=False, wallet=key
+            ).all()[0]
+        return Response({
+            "status": 400, 
+            "error": "Game creation failed due to concurrent request.",
+            "game_id": current_games.id if current_games else None
+        })
 
     return Response({"status": 200, "game_id": bj.id})
 
@@ -100,16 +119,17 @@ def play_blackjack(request, game_id):
     if POST, requires:
     - action: The action to perform in the game.
     """
-    key = request.data.get("key")  # Checks for both GET and POST requests for privacy
     bj = BlackJack.objects.filter(id=game_id).first()
     if not bj:
         return Response({"status": 404, "error": "Game not found."})
-    if str(key) != str(bj.wallet):
-        return Response({"status": 403, "error": "You are not allowed to play this game."})
 
     game = bj.game_state()
+    action = None
 
     if request.method == "POST":
+        key = request.data.get("key")  # Checks for both GET and POST requests for privacy
+        if str(key) != str(bj.wallet):
+            return Response({"status": 403, "error": "You are not allowed to play this game."})
         if game.finished:
             return Response({"status": 400, "error": "Game is already finished."})
         action = request.data.get("action")  # TODO we need to send an "action" to the backend
@@ -122,15 +142,25 @@ def play_blackjack(request, game_id):
                 return Response({
                     "status": 400, "error": "You can only double down on your first turn."
                 })
+            
+            # Check user balance
+            try:
+                user_balance = Wallet(public_key=key).balance()
+            except Exception as e:
+                logging.error(f"Failed to retrieve user balance: {e}")
+                return Response({"status": 500, "error": "Failed to retrieve user balance."})
+            if user_balance < bj.bet * 2:
+                return Response({"status": 400, "error": "Insufficient balance."})
+
+            bj.bet *= 2  # Double the bet amount
             game.double_down()
-            game.finish()
         elif action == "hit":
             if BlackJackGame.calculate_hand_value(game.player_hand) >= 21:
                 return Response({
                     "status": 400, "error": "You cannot hit, you are already at or over 21."
                 })
             game.hit()
-            if BlackJackGame.calculate_hand_value(game.player_hand) > 21:
+            if BlackJackGame.calculate_hand_value(game.player_hand) > 21 and not game.finished:
                 game.finish()
         elif action == "stand":
             game.finish()
@@ -138,6 +168,12 @@ def play_blackjack(request, game_id):
             return Response({"status": 400, "error": "Invalid action."})
 
     bj.set_state(game)  # update the saved state with the latest move
+
+    print(f"Game ID: {bj.id} - Action: {action}")
+    dealer_str = ", ".join(str(card) for card in game.dealer_hand)
+    player_str = ", ".join(str(card) for card in game.player_hand)
+    print("Dealer hand: ", dealer_str)
+    print("Player hand: ", player_str)
 
     return Response({
         "status": 200, "game_id": bj.id, 

@@ -31,7 +31,8 @@ class Card:
             rank_str = "K"
         else:
             rank_str = str(self.rank)
-        return f"{rank_str}{self.suite.value}"
+        suite_short = self.suite.short()
+        return f"{rank_str}{suite_short}"
 
 
 class Deck:
