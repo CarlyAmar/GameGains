@@ -1,3 +1,64 @@
 from django.db import models
+from rest_framework import serializers
+from .cards import Deck, Card
+from .blackjack import BlackJack as BlackJackGame
 
-# Create your models here.
+class CommonFields(models.Model):
+    """
+    Common fields for all models.
+    """
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+class GameCommonFields(CommonFields):
+    """
+    Common fields for all game-related models.
+    """
+    name = models.CharField(max_length=255)
+    user = models.ForeignKey(
+        'auth.User', on_delete=models.CASCADE, related_name='games'
+    )
+
+    class Meta:
+        abstract = True
+
+
+class BlackjackSerializer(serializers.ModelSerializer):
+    """
+    Serializer for BlackJack model.
+    """
+    class Meta:
+        model = 'BlackJack'
+        fields = ['id', 'name', 'bet', 'dealer_hand', 'player_hand', 'status', 'created_at', 'updated_at']
+
+class BlackJack(GameCommonFields):
+    """
+    Model for BlackJack game.
+    """
+    id: int
+    wallet = models.CharField(max_length=255)
+    bet = models.DecimalField(max_digits=10, decimal_places=2)
+    # Track hands to deduce game state and deck state
+    seed = models.IntegerField(default=0)  # Get this from the blockchain at creation
+    hits = models.IntegerField(default=0)  # Number of hits taken by the player
+    doubledown = models.BooleanField(default=False)
+
+    # These fields aren't needed for game state, but are useful for indexing matches
+    won = models.BooleanField(default=False)
+    finished = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"BlackJack Game {self.id} - {self.hits}"
+
+    def game_state(self) -> BlackJackGame:
+        """
+        Returns the current state of the game.
+        """
+        bj = BlackJackGame(
+            self.seed, hits=self.hits, doubledown=self.doubledown, 
+            finished=self.finished
+        )
+        return bj
