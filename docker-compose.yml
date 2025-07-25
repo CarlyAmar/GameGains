@@ -17,3 +17,13 @@ services:
         volumes:
             - ./backend/:/gamegains/backend
             - ~/.config/solana:/solana:ro
+
+    contracts:
+        build:
+            context: ./contracts
+            dockerfile: Dockerfile
+        volumes:
+            - ./contracts:/gamegains/contracts
+            - ~/.config/solana:/root/.config/solana
+        command: ["bash", "-c", "tail -f /dev/null"]
+        working_dir: /gamegains/contracts

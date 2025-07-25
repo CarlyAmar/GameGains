@@ -27,3 +27,4 @@ __pycache__/
 *.pyc
 db.sqlite3
 .vite/
+target/
