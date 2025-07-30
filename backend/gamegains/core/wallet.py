@@ -6,26 +6,37 @@ import os
 import pathlib
 import enum
 import json
-from typing import Union
+from typing import Union, Optional
 import base58
 from solana.rpc.api import Client
+from solana.rpc.types import TxOpts
+from solana.rpc.commitment import Commitment
 from solders.keypair import Keypair
 from solders.system_program import transfer, TransferParams
 from solders.transaction import VersionedTransaction
 from solders.message import MessageV0
+from solders.signature import Signature
 from solders.pubkey import Pubkey
 import logging
 
 
 _keypair_path = None
+
+
 def _autodetect_path():
-    try:
-        _keypair_path = os.path.join(pathlib.Path.home(), ".config", "solana", "id.json")
-    except:
-        try:
-            _keypair_path = os.path.join('/', ".solana", "id.json")
-        except:
-            print("Failed to autodetect keypair path. Please set the _keypair_path variable manually.")
+    EXPECTED_PATHS = [
+        os.path.join(pathlib.Path.home(), ".config", "solana", "id.json"),
+        os.path.join('/', ".solana", "id.json"),
+        os.path.join('/', "solana", "id.json")
+    ]
+    global _keypair_path
+    for p in EXPECTED_PATHS:
+        if os.path.exists(p):
+            if _keypair_path is None:
+                _keypair_path = p
+            return p
+    raise EnvironmentError("Keypair file not found in expected locations: " + ", ".join(EXPECTED_PATHS))
+
 
 class Wallet:
     """
@@ -47,12 +58,18 @@ class Wallet:
         """
         self._client = Client(network.value)
         assert self._client.is_connected()
+
         if public_key is None:
             if _keypair_path is None:
                 raise EnvironmentError("No public key provided and _keypair_path is not set. Please set the _keypair_path variable.")
             with open(_keypair_path, "r", encoding="utf-8") as f:
                 secret_key = json.load(f)
             self._keypair = Keypair.from_bytes(bytes(secret_key))
+            self.public_key = self._keypair.pubkey()
+        elif os.path.exists(public_key):
+            # if we were passed a path and not a key...
+            with open(public_key, "r", encoding="utf-8") as f:
+                self._keypair = Keypair.from_bytes(json.load(f))
             self.public_key = self._keypair.pubkey()
         else:
             self._keypair = None
@@ -123,6 +140,162 @@ class Wallet:
             print(f"Error sending transaction: {e}")
 
         return lamports
+
+    def verify_transaction(self, signature: str) -> bool:
+        """
+        Verifies if a transaction signature exists and was successful.
+        
+        :param signature: The transaction signature to verify
+        :return: True if transaction exists and was successful, False otherwise
+        """
+        try:
+            response = self._client.get_transaction(signature)
+            if response.value and response.value.meta:
+                # Check if transaction was successful (err field should be None)
+                return response.value.meta.err is None
+            return False
+        except Exception as e:
+            logging.error(f"Error verifying transaction {signature}: {e}")
+            return False
+
+    def get_transaction_details(self, signature: str) -> Optional[dict]:
+        """
+        Gets detailed information about a transaction.
+        
+        :param signature: The transaction signature
+        :return: Transaction details if found, None otherwise
+        """
+        try:
+            print("Getting transaction details of signature:", signature)
+            sig_obj = Signature.from_string(signature)
+            
+            # Try with different commitment levels
+            commitments = [Commitment("finalized"), Commitment("confirmed"), Commitment("processed")]
+            
+            for commitment in commitments:
+                try:
+                    logging.debug(f"Trying to get transaction with commitment: {commitment}")
+                    
+                    # Use the simpler API call that works
+                    response = self._client.get_transaction(sig_obj, encoding="json", commitment=str(commitment))
+                    logging.debug(f"Response for {commitment}: {response}")
+                    
+                    if response.value:
+                        tx = response.value
+                        logging.info(f"Found transaction {signature} with commitment {commitment}")
+                        
+                        # Handle the correct response structure
+                        # tx is EncodedConfirmedTransactionWithStatusMeta
+                        # meta is at tx.transaction.meta
+                        successful = False
+                        fee = 0
+                        slot = getattr(tx, 'slot', 0)
+                        
+                        if hasattr(tx, 'transaction') and tx.transaction and hasattr(tx.transaction, 'meta') and tx.transaction.meta:
+                            meta = tx.transaction.meta
+                            successful = meta.err is None
+                            fee = getattr(meta, 'fee', 0)
+                        
+                        logging.info(f"Transaction {signature} - successful: {successful}, fee: {fee}, slot: {slot}")
+                        
+                        return {
+                            'signature': signature,
+                            'slot': slot,
+                            'successful': successful,
+                            'fee': fee,
+                            'commitment': str(commitment)
+                        }
+                except Exception as commitment_error:
+                    logging.debug(f"Transaction {signature} not found with commitment {commitment}: {commitment_error}")
+                    continue
+            
+            logging.warning(f"Transaction {signature} not found with any commitment level")
+            return None
+        except Exception as e:
+            logging.error(f"Error getting transaction details for {signature}: {e}")
+            return None
+
+
+class HouseWallet(Wallet):
+    _instance = None
+    def __init__(self, network):
+        if HouseWallet._instance is not None:
+            raise ValueError("This class is a singleton!")
+        global _keypair_path
+        _keypair_path = _autodetect_path()
+        if not _keypair_path:
+            raise EnvironmentError("No keypair file found. Please set the _keypair_path variable.")
+        super().__init__(network=network)
+
+    @staticmethod
+    def get_instance(network: Wallet.Network = Wallet.Network.DEV):
+        if HouseWallet._instance is None:
+            HouseWallet._instance = HouseWallet(network)
+        return HouseWallet._instance
+
+class SolanaGameContract:
+    """
+    Integration with the GameGains Solana smart contract.
+    """
+    
+    # Contract program ID 
+    PROGRAM_ID = Pubkey.from_string("3ecQXNfxCfy4uCWA86XTD2hW4A2E4vmr17iT6pMNG2c1")
+    
+    def __init__(self, wallet: Wallet):
+        self.wallet = wallet
+        self._client = wallet._client
+        
+    def verify_game_transaction(self, signature: str, expected_amount: float, player_pubkey: str) -> bool:
+        """
+        Verifies that a game creation transaction is valid.
+        
+        :param signature: Transaction signature to verify
+        :param expected_amount: Expected bet amount in SOL
+        :param player_pubkey: Player's public key
+        :return: True if transaction is valid for game creation
+        """
+        try:
+            logging.info(f"🎮 Verifying game transaction: {signature}")
+            logging.info(f"  - Expected amount: {expected_amount} SOL")
+            logging.info(f"  - Player pubkey: {player_pubkey}")
+            logging.info(f"  - Backend network: {self._client._provider.endpoint_uri}")
+            
+            # Retry logic - sometimes transactions need a moment to propagate
+            import time
+            max_retries = 3
+            for attempt in range(max_retries):
+                print(f"Getting transaction details (attempt {attempt + 1}/{max_retries})")
+                tx_details = self.wallet.get_transaction_details(signature)
+                
+                if tx_details and tx_details['successful']:
+                    logging.info(f"✅ Game transaction {signature} verified successfully on attempt {attempt + 1}")
+                    logging.info(f"  - Transaction commitment: {tx_details.get('commitment', 'unknown')}")
+                    logging.info(f"  - Transaction slot: {tx_details.get('slot', 'unknown')}")
+                    return True
+                    
+                if attempt < max_retries - 1:  # Don't sleep on the last attempt
+                    logging.info(f"Transaction not found on attempt {attempt + 1}, retrying in 2 seconds...")
+                    time.sleep(2)
+            
+            logging.error(f"❌ Transaction {signature} not found or failed after {max_retries} attempts")
+            return False
+            
+        except Exception as e:
+            logging.error(f"Error verifying game transaction: {e}")
+            return False
+    
+    def get_contract_balance(self) -> int:
+        """
+        Gets the current balance of the game contract in lamports.
+        
+        :return: Contract balance in lamports
+        """
+        try:
+            response = self._client.get_balance(self.PROGRAM_ID)
+            return response.value
+        except Exception as e:
+            logging.error(f"Error getting contract balance: {e}")
+            return 0
 
 
 if __name__ == "__main__":

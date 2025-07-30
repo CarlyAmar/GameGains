@@ -4,6 +4,9 @@ import { useSecureWallet } from '../../contexts/SecureWalletProvider';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
 import axios from 'axios';
+import { Connection } from '@solana/web3.js';
+import { AnchorProvider } from '@coral-xyz/anchor';
+import { SolanaGameContract } from '../../services/solanaContract';
 
 interface PlayingCard {
   suit: 'hearts' | 'diamonds' | 'clubs' | 'spades';
@@ -72,7 +75,11 @@ interface GameState {
 
 const SimpleBlackjackGame: React.FC = () => {
   const api_base = 'http://127.0.0.1:8000/api';
-  const { connected, balance, publicKey } = useSecureWallet();
+  const { connected, balance, publicKey, wallet } = useSecureWallet();
+  
+  // Solana contract integration
+  const [solanaContract, setSolanaContract] = useState<SolanaGameContract | null>(null);
+  const [contractBalance, setContractBalance] = useState<number>(0);
   
   // Game metadata
   const [gameID, setGameID] = useState<number | null>(null);
@@ -89,6 +96,33 @@ const SimpleBlackjackGame: React.FC = () => {
     won: false
   });
 
+  const initSolanaContract = async () => {
+    if (connected && publicKey) {
+      try {
+        const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
+        console.log('Wallet object:', wallet);
+        console.log('Wallet publicKey:', wallet?.publicKey);
+        const provider = new AnchorProvider(connection, wallet as any, {});
+        const contract = new SolanaGameContract(connection);
+        await contract.initialize(provider);
+        setSolanaContract(contract);
+        
+        // Get contract balance
+        const balance = await contract.getContractBalance();
+        setContractBalance(balance);
+        
+        console.log('🎮 Solana contract integration ready');
+      } catch (error) {
+        console.error('Failed to initialize Solana contract:', error);
+      }
+    }
+  }
+
+  // Initialize Solana contract when wallet connects
+  useEffect(() => {
+    initSolanaContract();
+  }, [connected , publicKey]);
+
   useEffect(() => {
     if (!gameID) 
       return;
@@ -97,28 +131,66 @@ const SimpleBlackjackGame: React.FC = () => {
   
   const [betAmount, setBetAmount] = useState(0.1);
  
-  const createGame = (): void => {
-    axios.post(api_base+'/blackjack', {
-      key: publicKey?.toString(),
-      bet: betAmount
-    }).then(response => {
+  const createGame = async (): Promise<void> => {
+    if (!publicKey) {
+      alert("Please connect your wallet first");
+      return;
+    }
+
+    if (!solanaContract) {
+      alert("Unable to connect to broker");
+      console.error("Solana contract is not initialized");
+    }
+
+    try {
+      console.log('🎮 Creating game with Solana contract integration...');
+
+      await initSolanaContract();
+      
+      // Step 1: Create transaction on Solana contract
+      const txSignature = await solanaContract.createGameTransaction(
+        publicKey,
+        betAmount,
+        'blackjack'
+      );
+
+      if (!txSignature) {
+        console.error("Transaction failed to create");
+        alert("Failed to create transaction. Please try again.");
+        return;
+      }
+      
+      console.log('🎮 Solana transaction completed:', txSignature);
+
+      // Step 2: Create game in backend with transaction signature
+      const response = await axios.post(api_base + '/blackjack', {
+        key: publicKey.toString(),
+        bet: betAmount,
+        transaction_signature: txSignature // Pass the Solana transaction signature
+      });
+
       if (response.data.error || response.status !== 200) {
         console.error("Error creating game:", response.data.error);
         if (response.data.game_id) {
-          // will implicitly load the game state via useEffect
           setGameID(response.data.game_id);
           return;
         }
         alert(response.data.error);
         return;
       }
-      // will implicitly load the game state via useEffect
+      
+      // Update contract balance after transaction
+      const newBalance = await solanaContract.getContractBalance();
+      setContractBalance(newBalance);
+      
       setGameID(response.data.game_id);
-    }).catch(error => {
-      console.error("Error creating game:", error);
+      console.log('🎮 Game created successfully with contract integration');
+      
+    } catch (error) {
+      console.error("Error creating game with contract:", error);
       alert("Failed to create game. Please try again.");
-    });
-  }
+    }
+  };
 
   const loadGameState = () => {
     if (gameID === null) {
@@ -352,8 +424,10 @@ const SimpleBlackjackGame: React.FC = () => {
             
             {/* Balance */}
             <div className="bg-gray-800 rounded-lg p-4 mb-6">
-              <div className="text-sm text-gray-400">Balance</div>
+              <div className="text-sm text-gray-400">Wallet Balance</div>
               <div className="text-2xl font-bold text-green-400">{connected ? balance.toFixed(4) : '0.0000'} SOL</div>
+              <div className="text-sm text-gray-400 mt-2">Contract Balance</div>
+              <div className="text-lg font-bold text-blue-400">{contractBalance.toFixed(4)} SOL</div>
             </div>
 
             {/* Bet Amount */}

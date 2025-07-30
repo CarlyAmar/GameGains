@@ -2,7 +2,7 @@ from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
-from .wallet import Wallet
+from .wallet import Wallet, HouseWallet, SolanaGameContract
 from .models import BlackJack
 from .blackjack import BlackJack as BlackJackGame
 import logging
@@ -11,10 +11,14 @@ from django.db.utils import IntegrityError
 import random
 
 wallet = None
+game_contract = None
+get_wallet = HouseWallet.get_instance
 try:
-    wallet = Wallet(network=Wallet.Network.DEV)
-except:
-    print("Failed to initialize wallet. Please check your configuration.")
+    wallet = get_wallet(Wallet.Network.DEV)
+    game_contract = SolanaGameContract(wallet)
+    print("✅ Wallet and game contract initialized successfully")
+except Exception as e:
+    print(f"Failed to initialize wallet/contract: {e}")
 
 @ensure_csrf_cookie
 @api_view(["GET"])
@@ -28,7 +32,29 @@ def token(request):
     """
     Returns the public key of the wallet.
     """
-    return Response({"status": 200, "house_key": str(wallet.public_key)})
+    return Response({"status": 200, "house_key": str(get_wallet().public_key)})
+
+
+@ensure_csrf_cookie
+@api_view(["GET"])
+def contract_info(request):
+    """
+    Returns information about the Solana game contract.
+    """
+    if not game_contract:
+        return Response({"status": 500, "error": "Game contract not initialized"})
+    
+    try:
+        contract_balance = game_contract.get_contract_balance()
+        return Response({
+            "status": 200,
+            "contract_address": str(game_contract.PROGRAM_ID),
+            "contract_balance_lamports": contract_balance,
+            "contract_balance_sol": contract_balance / 1_000_000_000,  # Convert to SOL
+        })
+    except Exception as e:
+        logging.error(f"Error getting contract info: {e}")
+        return Response({"status": 500, "error": "Failed to get contract information"})
 
 
 @ensure_csrf_cookie
@@ -39,15 +65,11 @@ def create_blackjack(request):
     Requires: 
     - key: The public key of the user wallet.
     - bet: The amount to bet in the game.
+    - transaction_signature: (Optional) Solana transaction signature for bet verification
     """
     key = request.data.get("key")
     if not key or not isinstance(key, str):
         return Response({"status": 400, "error": "Invalid or missing public key."})
-    # TODO: Validate the public key format
-    # try:
-    #     key = PubKey(key)
-    # except ValueError:
-    #     return Response({"status": 400, "error": "Invalid public key format."})
 
     # Check bet amount
     bet_amount = request.data.get("bet")
@@ -55,6 +77,36 @@ def create_blackjack(request):
         return Response({"status": 400, "error": "Bet amount must be a number."})
     if bet_amount is None or bet_amount <= 0:
         return Response({"status": 400, "error": "Invalid bet amount."})
+
+    # Get transaction signature if provided
+    tx_signature = request.data.get("transaction_signature")
+    if not tx_signature:
+        raise ValueError("Transaction signature is required for game creation.")
+    
+    logger = logging.getLogger(__name__)
+    logger.error("DEBUG: Creating blackjack game")
+    print("Creating blackjack game", flush=True)
+    # Verify Solana transaction if signature provided
+    if tx_signature and game_contract:
+        try:
+            is_valid = game_contract.verify_game_transaction(
+                tx_signature, 
+                bet_amount, 
+                key
+            )
+            if not is_valid:
+                print(f"Invalid Solana transaction: {tx_signature}")
+                return Response({
+                    "status": 400, 
+                    "error": "Invalid Solana transaction. Please try again."
+                })
+            logging.info(f"✅ Solana transaction {tx_signature} verified for game creation")
+        except Exception as e:
+            logging.error(f"Error verifying Solana transaction: {e}")
+            return Response({
+                "status": 500, 
+                "error": "Failed to verify Solana transaction."
+            })
 
     # Check user balance
     try:

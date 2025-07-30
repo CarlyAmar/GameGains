@@ -68,6 +68,10 @@ CORS_ORIGIN_WHITELIST = [
 ]
 
 
+# TODO: WARNING! This is insecure for production, but necessary for Docker on Windows
+CORS_ALLOW_ALL_ORIGINS = True
+
+
 ROOT_URLCONF = 'gamegains.urls'
 
 TEMPLATES = [

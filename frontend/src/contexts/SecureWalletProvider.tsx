@@ -12,6 +12,7 @@ interface SecureWalletState {
 
   balance: number;
   connected: boolean;
+  wallet: any;
 
   connectionStatus: 'disconnected' | 'connecting' | 'connected' | 'error';
   lastHeartbeat: number | null;
@@ -34,6 +35,7 @@ export const SecureWalletProvider: React.FC<{ children: React.ReactNode }> = ({ 
     lastHeartbeat: null,
     houseKey: null,
     latestBlockHash: null,
+    wallet: null,
   });
 
   const connection = useRef<Connection | null>(null);
@@ -187,6 +189,15 @@ export const SecureWalletProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
       const balance = await getBalance(connection.current, response.publicKey);
 
+      // Create wallet adapter for Anchor
+      const walletAdapter = {
+        publicKey: response.publicKey,
+        signTransaction: targetWallet.signTransaction?.bind(targetWallet),
+        signAllTransactions: targetWallet.signAllTransactions?.bind(targetWallet),
+        signMessage: targetWallet.signMessage?.bind(targetWallet),
+        connected: true,
+      };
+
       // Update state with connection
       setWalletState(prev => ({
         ...prev,
@@ -194,7 +205,8 @@ export const SecureWalletProvider: React.FC<{ children: React.ReactNode }> = ({ 
         balance,
         connected: true,
         connectionStatus: 'connected',
-        lastHeartbeat: Date.now()
+        lastHeartbeat: Date.now(),
+        wallet: walletAdapter
       }));
 
       console.log('✅ Wallet connected successfully');

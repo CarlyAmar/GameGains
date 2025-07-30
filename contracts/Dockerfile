@@ -56,6 +56,8 @@ RUN mkdir -p /solana
 #COPY /home/carly/.config/solana /solana
 # RUN solana config set --keypair /solana/id.json
 # RUN solana config set --url devnet
-
+COPY . . 
+WORKDIR /gamegains/contracts/gamegains-contracts
+RUN anchor build
 # Default command
-CMD ["sleep", "infinitely"]
+CMD ["anchor", "deploy"]

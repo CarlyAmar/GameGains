@@ -13,6 +13,8 @@
   "dependencies": {
     "@headlessui/react": "^2.2.4",
     "@noble/ed25519": "^2.3.0",
+    "@coral-xyz/anchor": "^0.30.1",
+    "@solana/web3.js": "^1.95.2",
     "@types/three": "^0.178.1",
     "@types/ws": "^8.18.1",
     "axios": "^1.10.0",
