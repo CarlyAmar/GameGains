@@ -2,6 +2,8 @@ from django.db import models
 from rest_framework import serializers
 from .cards import Deck, Card
 from .blackjack import BlackJack as BlackJackGame
+import random
+import hashlib
 
 class CommonFields(models.Model):
     """
@@ -46,6 +48,7 @@ class BlackJack(GameCommonFields):
     bet = models.DecimalField(max_digits=10, decimal_places=2)
     # Track hands to deduce game state and deck state
     seed = models.IntegerField(default=0)  # Get this from the blockchain at creation
+    salt = models.IntegerField(default=random.randint(0, 1000000))  # Random salt for the game, so the hash cannot be reverse-engineered
     hits = models.IntegerField(default=0)  # Number of hits taken by the player
     doubledown = models.BooleanField(default=False)
 
@@ -77,3 +80,13 @@ class BlackJack(GameCommonFields):
         if game.finished:
             self.won = game._won
         self.save()
+
+    @property
+    def sha256(self) -> str:
+        """Returns the SHA256 of the game seed (+salt)."""
+        return hashlib.sha256(self.hashstring.encode()).hexdigest()
+    
+    @property
+    def hashstring(self) -> str:
+        """Returns the hashstring for the game."""
+        return f"{self.seed}{self.id}{self.salt}"

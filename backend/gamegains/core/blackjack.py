@@ -1,4 +1,5 @@
 from .cards import Deck, Card
+import random
 
 class BlackJack:
     def __init__(self, seed: int = 0, hits: int = 0, doubledown: bool = False, finished: bool = False):
