@@ -1,9 +1,50 @@
 from django.db import models
 from rest_framework import serializers
-from .cards import Deck, Card
 from .blackjack import BlackJack as BlackJackGame
 import random
 import hashlib
+from typing import List
+
+
+class UserProfile(models.Model):
+    """
+    Model to store user profile information.
+    """
+    id: int  # Annotation for ID field added automatically by Django
+
+    # Each field here is an authentication method
+
+    # NOTE: this is NOT 1-to-1 because the user may not have registered
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='profile', null=True)
+    solana_wallet = models.CharField(max_length=255, unique=True, null=True)  # User-controlled wallet
+
+    def subwallets(self) -> List:
+        """
+        Returns all subwallets associated with this user profile.
+        """
+        return list(Subwallet.objects.filter(user_profile=self.id))
+
+    def __str__(self) -> str:
+        if self.user and self.user.username:
+            return f"{self.id} - {self.user.username}"
+        return f"{self.id}"
+
+
+class Subwallet(models.Model):
+    """
+    Model to store subwallet information.
+    """
+    id: int  # Annotation for ID field added automatically by Django
+    user_profile = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='subwallets')
+
+    # Add new fields based on what is needed to use the wallet
+    solana = models.CharField(max_length=255, unique=True, null=True)  # GG-controlled Solana wallet
+    solana_private_key = models.CharField(max_length=255, null=True)  # Private key for the Solana wallet
+    # TODO: Add additional wallet types
+
+    def __str__(self) -> str:
+        return f"{self.id}"
+
 
 class CommonFields(models.Model):
     """

@@ -38,12 +38,17 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'rest_framework.authtoken',
     'corsheaders',
     'core',
 ]
 
 
 REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.AllowAny',
     ]
@@ -67,6 +72,21 @@ CORS_ORIGIN_WHITELIST = [
     'http://127.0.0.1:5173',
 ]
 
+# Allow credentials for authentication
+CORS_ALLOW_CREDENTIALS = True
+
+# Allow authorization headers for token authentication
+CORS_ALLOWED_HEADERS = [
+    'accept',
+    'accept-encoding',
+    'authorization',
+    'content-type',
+    'dnt',
+    'origin',
+    'user-agent',
+    'x-csrftoken',
+    'x-requested-with',
+]
 
 # TODO: WARNING! This is insecure for production, but necessary for Docker on Windows
 CORS_ALLOW_ALL_ORIGINS = True

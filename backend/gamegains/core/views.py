@@ -1,7 +1,12 @@
 from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
-from rest_framework.decorators import api_view
+from django.contrib.auth import authenticate, login as django_login, logout as django_logout
+from django.contrib.auth.models import User
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.authtoken.models import Token
+from rest_framework import status
 from .wallet import Wallet, HouseWallet, SolanaGameContract
 from .models import BlackJack
 from .blackjack import BlackJack as BlackJackGame
@@ -230,4 +235,184 @@ def play_blackjack(request, game_id):
     return Response({
         "status": 200, "game_id": bj.id, 
         "state": game.game_state_showing()
+    })
+
+
+# Authentication endpoints
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def register(request):
+    """
+    Register a new user account.
+    Requires: username, email, password
+    Returns: user info and auth token
+    """
+    username = request.data.get("username")
+    email = request.data.get("email")
+    password = request.data.get("password")
+    
+    # Validate input
+    if not all([username, email, password]):
+        return Response({
+            "status": 400,
+            "error": "Username, email, and password are required."
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    # Check if username already exists
+    if User.objects.filter(username=username).exists():
+        return Response({
+            "status": 400,
+            "error": "Username already exists."
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    # Check if email already exists
+    if User.objects.filter(email=email).exists():
+        return Response({
+            "status": 400,
+            "error": "Email already exists."
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    try:
+        # Create user
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password
+        )
+        
+        # Create token
+        token, created = Token.objects.get_or_create(user=user)
+        
+        return Response({
+            "status": 200,
+            "message": "User created successfully",
+            "user": {
+                "id": user.id,
+                "username": user.username,
+                "email": user.email
+            },
+            "token": token.key
+        }, status=status.HTTP_201_CREATED)
+        
+    except Exception as e:
+        logging.error(f"Error creating user: {e}")
+        return Response({
+            "status": 500,
+            "error": "Failed to create user account."
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def login(request):
+    """
+    Login with username/password.
+    Requires: username, password
+    Returns: user info and auth token
+    """
+    username = request.data.get("username")
+    password = request.data.get("password")
+    
+    if not all([username, password]):
+        return Response({
+            "status": 400,
+            "error": "Username and password are required."
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    # Authenticate user
+    user = authenticate(username=username, password=password)
+    
+    if user is not None:
+        if user.is_active:
+            # Create or get token
+            token, created = Token.objects.get_or_create(user=user)
+            
+            return Response({
+                "status": 200,
+                "message": "Login successful",
+                "user": {
+                    "id": user.id,
+                    "username": user.username,
+                    "email": user.email
+                },
+                "token": token.key
+            })
+        else:
+            return Response({
+                "status": 400,
+                "error": "Account is disabled."
+            }, status=status.HTTP_400_BAD_REQUEST)
+    else:
+        return Response({
+            "status": 400,
+            "error": "Invalid username or password."
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def logout(request):
+    """
+    Logout current user by deleting their token.
+    Requires: Authorization header with valid token
+    """
+    try:
+        # Delete the user's token
+        request.user.auth_token.delete()
+        return Response({
+            "status": 200,
+            "message": "Logout successful"
+        })
+    except Exception as e:
+        logging.error(f"Error during logout: {e}")
+        return Response({
+            "status": 500,
+            "error": "Failed to logout."
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def user_profile(request):
+    """
+    Get current user's profile information.
+    Requires: Authorization header with valid token
+    """
+    user = request.user
+    return Response({
+        "status": 200,
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "date_joined": user.date_joined,
+            "last_login": user.last_login
+        }
+    })
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def link_wallet(request):
+    """
+    Link a wallet address to the current user account.
+    Requires: wallet_address
+    Note: This is a placeholder - you'll need to create a UserProfile model
+    to store wallet addresses properly.
+    """
+    wallet_address = request.data.get("wallet_address")
+    
+    if not wallet_address:
+        return Response({
+            "status": 400,
+            "error": "Wallet address is required."
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    # TODO: Add wallet address to user profile
+    # For now, just return success
+    return Response({
+        "status": 200,
+        "message": f"Wallet {wallet_address} linked to user {request.user.username}",
+        "user_id": request.user.id,
+        "wallet_address": wallet_address
     })
