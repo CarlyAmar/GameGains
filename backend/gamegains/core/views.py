@@ -378,7 +378,17 @@ def user_profile(request):
     Get current user's profile information.
     Requires: Authorization header with valid token
     """
+    from .models import UserProfile
+    
     user = request.user
+    
+    # Get user profile if it exists
+    try:
+        user_profile = UserProfile.objects.get(user=user)
+        wallet_address = user_profile.solana_wallet
+    except UserProfile.DoesNotExist:
+        wallet_address = None
+    
     return Response({
         "status": 200,
         "user": {
@@ -386,7 +396,8 @@ def user_profile(request):
             "username": user.username,
             "email": user.email,
             "date_joined": user.date_joined,
-            "last_login": user.last_login
+            "last_login": user.last_login,
+            "wallet_address": wallet_address
         }
     })
 
@@ -397,9 +408,9 @@ def link_wallet(request):
     """
     Link a wallet address to the current user account.
     Requires: wallet_address
-    Note: This is a placeholder - you'll need to create a UserProfile model
-    to store wallet addresses properly.
     """
+    from .models import UserProfile
+    
     wallet_address = request.data.get("wallet_address")
     
     if not wallet_address:
@@ -408,11 +419,29 @@ def link_wallet(request):
             "error": "Wallet address is required."
         }, status=status.HTTP_400_BAD_REQUEST)
     
-    # TODO: Add wallet address to user profile
-    # For now, just return success
-    return Response({
-        "status": 200,
-        "message": f"Wallet {wallet_address} linked to user {request.user.username}",
-        "user_id": request.user.id,
-        "wallet_address": wallet_address
-    })
+    try:
+        # Get or create user profile
+        user_profile, created = UserProfile.objects.get_or_create(
+            user=request.user,
+            defaults={'solana_wallet': wallet_address}
+        )
+        
+        # If profile exists but wallet is different, update it
+        if not created and user_profile.solana_wallet != wallet_address:
+            user_profile.solana_wallet = wallet_address
+            user_profile.save()
+        
+        return Response({
+            "status": 200,
+            "message": f"Wallet {wallet_address} linked to user {request.user.username}",
+            "user_id": request.user.id,
+            "wallet_address": wallet_address,
+            "profile_created": created
+        })
+        
+    except Exception as e:
+        logging.error(f"Error linking wallet: {e}")
+        return Response({
+            "status": 500,
+            "error": "Failed to link wallet address."
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

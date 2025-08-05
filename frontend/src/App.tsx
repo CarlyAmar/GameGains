@@ -15,6 +15,7 @@ import ChallengesPage from './pages/ChallengesPage';
 import ReplaysPage from './pages/ReplaysPage';
 import SettingsPage from './pages/SettingsPage';
 import { SecureWalletProvider } from './contexts/SecureWalletProvider';
+import { AuthProvider } from './contexts/AuthProvider';
 import BackendHealthCheck from './components/util/backendhealth';
 
 function App() {
@@ -28,7 +29,8 @@ function App() {
 
   return (
     <SecureWalletProvider>
-      <Router>
+      <AuthProvider>
+        <Router>
         <div 
           className="min-h-screen flex"
           style={{ 
@@ -65,7 +67,8 @@ function App() {
             <Footer />
           </div>
         </div>
-      </Router>
+        </Router>
+      </AuthProvider>
     </SecureWalletProvider>
   );
 }
