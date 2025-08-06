@@ -18,4 +18,5 @@ urlpatterns = [
     path('auth/logout/', views.logout),
     path('auth/profile/', views.user_profile),
     path('auth/link-wallet/', views.link_wallet),
+    path('auth/wallet-login/', views.wallet_login),
 ]

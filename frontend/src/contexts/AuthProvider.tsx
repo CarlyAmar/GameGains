@@ -46,6 +46,7 @@ interface AuthContextType extends AuthState {
   
   // Wallet integration
   linkWallet: (walletAddress: string) => Promise<boolean>;
+  authenticateWithWallet: (walletAddress: string) => Promise<boolean>;
   
   // Combined auth check
   checkFullAuth: () => boolean;
@@ -171,6 +172,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }));
         
         console.log('✅ User logged in successfully:', user.username);
+        
+        // Auto-link wallet if connected and not already linked
+        if (walletConnected && publicKey && !user.wallet_address) {
+          console.log('🔗 Auto-linking connected wallet to newly logged in user...');
+          try {
+            const linked = await linkWallet(publicKey.toString());
+            if (linked) {
+              console.log('✅ Wallet auto-linked successfully');
+            }
+          } catch (error) {
+            console.warn('⚠️  Auto wallet linking failed - wallet may be linked to another account:', error);
+          }
+        }
+        
         return true;
       }
       
@@ -180,7 +195,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthState(prev => ({ ...prev, isAuthenticating: false }));
       return false;
     }
-  }, []);
+  }, [walletConnected, publicKey]);
 
   const register = useCallback(async (credentials: RegisterCredentials): Promise<boolean> => {
     setAuthState(prev => ({ ...prev, isAuthenticating: true }));
@@ -204,6 +219,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }));
         
         console.log('✅ User registered successfully:', user.username);
+        
+        // Auto-link wallet if connected
+        if (walletConnected && publicKey) {
+          console.log('🔗 Auto-linking connected wallet to newly registered user...');
+          try {
+            const linked = await linkWallet(publicKey.toString());
+            if (linked) {
+              console.log('✅ Wallet auto-linked successfully');
+            }
+          } catch (error) {
+            console.warn('⚠️  Auto wallet linking failed - wallet may be linked to another account:', error);
+          }
+        }
+        
         return true;
       }
       
@@ -213,7 +242,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthState(prev => ({ ...prev, isAuthenticating: false }));
       return false;
     }
-  }, []);
+  }, [walletConnected, publicKey]);
 
   const logout = useCallback(async (): Promise<void> => {
     try {
@@ -275,6 +304,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [authState.token, refreshProfile]);
 
+  const authenticateWithWallet = useCallback(async (walletAddress: string): Promise<boolean> => {
+    setAuthState(prev => ({ ...prev, isAuthenticating: true }));
+    
+    try {
+      const response = await axios.post(`${API_BASE_URL}/auth/wallet-login/`, {
+        wallet_address: walletAddress,
+      });
+      
+      if (response.data.status === 200) {
+        const { user, token } = response.data;
+        
+        // Save to localStorage
+        localStorage.setItem('auth_token', token);
+        localStorage.setItem('auth_user', JSON.stringify(user));
+        
+        setAuthState(prev => ({
+          ...prev,
+          isLoggedIn: true,
+          user,
+          token,
+          isAuthenticating: false,
+        }));
+        
+        console.log('✅ Wallet authentication successful:', user.username);
+        return true;
+      }
+      
+      return false;
+    } catch (error: any) {
+      console.error('Wallet authentication failed:', error.response?.data || error.message);
+      setAuthState(prev => ({ ...prev, isAuthenticating: false }));
+      return false;
+    }
+  }, []);
+
   const checkFullAuth = useCallback((): boolean => {
     return authState.isLoggedIn && walletConnected && 
       authState.user?.wallet_address === publicKey?.toString();
@@ -287,6 +351,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     logout,
     refreshProfile,
     linkWallet,
+    authenticateWithWallet,
     checkFullAuth,
   };
 

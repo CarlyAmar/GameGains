@@ -15,6 +15,12 @@ from django.db import transaction
 from django.db.utils import IntegrityError
 import random
 
+from .models import UserProfile
+from django.contrib.auth.models import User
+from django.contrib.auth import authenticate
+from rest_framework.authtoken.models import Token
+    
+
 wallet = None
 game_contract = None
 get_wallet = HouseWallet.get_instance
@@ -420,6 +426,16 @@ def link_wallet(request):
         }, status=status.HTTP_400_BAD_REQUEST)
     
     try:
+        # Check if this wallet is already linked to another user
+        existing_profile = UserProfile.objects.filter(solana_wallet=wallet_address).exclude(user=request.user).first()
+        
+        if existing_profile:
+            return Response({
+                "status": 409,
+                "error": f"Wallet {wallet_address} is already linked to another account",
+                "linked_to_user": existing_profile.user.username
+            }, status=status.HTTP_409_CONFLICT)
+        
         # Get or create user profile
         user_profile, created = UserProfile.objects.get_or_create(
             user=request.user,
@@ -444,4 +460,61 @@ def link_wallet(request):
         return Response({
             "status": 500,
             "error": "Failed to link wallet address."
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def wallet_login(request):
+    """
+    Authenticate a user with their wallet address only.
+    Creates a user account if one doesn't exist for the wallet.
+    Requires: wallet_address
+    """
+
+    wallet_address = request.data.get("wallet_address")
+    
+    if not wallet_address:
+        return Response({
+            "status": 400,
+            "error": "Wallet address is required."
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    try:
+        # Check if a user profile exists with this wallet address
+        try:
+            user_profile = UserProfile.objects.get(solana_wallet=wallet_address)
+            user = user_profile.user
+        except UserProfile.DoesNotExist:
+            # Create a new user account with wallet as the username
+            username = f"solana_{wallet_address}"
+            
+            # Create user profile
+            user_profile = UserProfile.objects.create(
+                user=None,
+                solana_wallet=wallet_address
+            )
+        
+        # Get or create token
+        token, created = Token.objects.get_or_create(user=user)
+        
+        return Response({
+            "status": 200,
+            "message": "Wallet authentication successful",
+            "user": {
+                "id": user.id,
+                "username": user.username,
+                "email": user.email,
+                "wallet_address": wallet_address,
+                "date_joined": user.date_joined,
+                "last_login": user.last_login,
+            },
+            "token": token.key
+        })
+        
+    except Exception as e:
+        logging.error(f"Error in wallet authentication: {e}")
+        return Response({
+            "status": 500,
+            "error": "Wallet authentication failed."
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
