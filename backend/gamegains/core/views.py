@@ -1,5 +1,5 @@
 from django.shortcuts import render
-from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.csrf import ensure_csrf_cookie, csrf_exempt
 from django.contrib.auth import authenticate, login as django_login, logout as django_logout
 from django.contrib.auth.models import User
 from rest_framework.decorators import api_view, permission_classes
@@ -19,7 +19,9 @@ from .models import UserProfile
 from django.contrib.auth.models import User
 from django.contrib.auth import authenticate
 from rest_framework.authtoken.models import Token
-    
+from .logger import get_logger
+
+log = get_logger(__name__)
 
 wallet = None
 game_contract = None
@@ -27,9 +29,9 @@ get_wallet = HouseWallet.get_instance
 try:
     wallet = get_wallet(Wallet.Network.DEV)
     game_contract = SolanaGameContract(wallet)
-    print("✅ Wallet and game contract initialized successfully")
+    log.info("✅ Wallet and game contract initialized successfully")
 except Exception as e:
-    print(f"Failed to initialize wallet/contract: {e}")
+    log.info(f"Failed to initialize wallet/contract: {e}")
 
 @ensure_csrf_cookie
 @api_view(["GET"])
@@ -93,10 +95,10 @@ def create_blackjack(request):
     tx_signature = request.data.get("transaction_signature")
     if not tx_signature:
         raise ValueError("Transaction signature is required for game creation.")
-    
+
     logger = logging.getLogger(__name__)
     logger.error("DEBUG: Creating blackjack game")
-    print("Creating blackjack game", flush=True)
+    log.info("Creating blackjack game", flush=True)
     # Verify Solana transaction if signature provided
     if tx_signature and game_contract:
         try:
@@ -106,7 +108,7 @@ def create_blackjack(request):
                 key
             )
             if not is_valid:
-                print(f"Invalid Solana transaction: {tx_signature}")
+                log.info(f"Invalid Solana transaction: {tx_signature}")
                 return Response({
                     "status": 400, 
                     "error": "Invalid Solana transaction. Please try again."
@@ -205,7 +207,7 @@ def play_blackjack(request, game_id):
                 return Response({
                     "status": 400, "error": "You can only double down on your first turn."
                 })
-            
+
             # Check user balance
             try:
                 user_balance = Wallet(public_key=key).balance()
@@ -232,11 +234,11 @@ def play_blackjack(request, game_id):
 
     bj.set_state(game)  # update the saved state with the latest move
 
-    print(f"Game ID: {bj.id} - Action: {action}")
+    log.info(f"Game ID: {bj.id} - Action: {action}")
     dealer_str = ", ".join(str(card) for card in game.dealer_hand)
     player_str = ", ".join(str(card) for card in game.player_hand)
-    print("Dealer hand: ", dealer_str)
-    print("Player hand: ", player_str)
+    log.info("Dealer hand: ", dealer_str)
+    log.info("Player hand: ", player_str)
 
     return Response({
         "status": 200, "game_id": bj.id, 
@@ -285,9 +287,18 @@ def register(request):
             email=email,
             password=password
         )
-        
+        user.save()
+
+        profile = UserProfile.objects.create(
+            user=user,
+            solana_wallet=None  # New users don't have wallets linked yet
+        )
+        profile.save()
+
         # Create token
         token, created = Token.objects.get_or_create(user=user)
+        if not created:
+            raise ValueError("Cannot create token for user")
         
         return Response({
             "status": 200,
@@ -295,7 +306,10 @@ def register(request):
             "user": {
                 "id": user.id,
                 "username": user.username,
-                "email": user.email
+                "email": user.email,
+                "date_joined": user.date_joined,
+                "last_login": user.last_login,
+                "wallet_address": None  # New users don't have wallets linked yet
             },
             "token": token.key
         }, status=status.HTTP_201_CREATED)
@@ -308,6 +322,7 @@ def register(request):
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@csrf_exempt
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def login(request):
@@ -316,10 +331,14 @@ def login(request):
     Requires: username, password
     Returns: user info and auth token
     """
+    log.info("🔥 LOGIN FUNCTION CALLED 🔥")
+    log.info(f"🔍 Login request data: {request.data}")
     username = request.data.get("username")
     password = request.data.get("password")
+    log.info(f"🔍 Login credentials: username={username}, password={'*' * len(password) if password else None}")
     
     if not all([username, password]):
+        log.info("❌ Login failed: Missing username or password")
         return Response({
             "status": 400,
             "error": "Username and password are required."
@@ -327,11 +346,21 @@ def login(request):
     
     # Authenticate user
     user = authenticate(username=username, password=password)
+    log.info(f"🔍 Authentication result: user={user}, active={user.is_active if user else None}")
     
     if user is not None:
         if user.is_active:
             # Create or get token
             token, created = Token.objects.get_or_create(user=user)
+            
+            # Get user profile if it exists
+            try:
+                user_profile = UserProfile.objects.get(user=user)
+                wallet_address = user_profile.solana_wallet
+                log.info(f"🔍 Login - Found user profile for {user.username}, wallet: {wallet_address}")
+            except UserProfile.DoesNotExist:
+                wallet_address = None
+                log.info(f"🔍 Login - No user profile found for {user.username}")
             
             return Response({
                 "status": 200,
@@ -339,16 +368,21 @@ def login(request):
                 "user": {
                     "id": user.id,
                     "username": user.username,
-                    "email": user.email
+                    "email": user.email,
+                    "date_joined": user.date_joined,
+                    "last_login": user.last_login,
+                    "wallet_address": wallet_address
                 },
                 "token": token.key
             })
         else:
+            log.info(f"❌ Login failed: Account disabled for {username}")
             return Response({
                 "status": 400,
                 "error": "Account is disabled."
             }, status=status.HTTP_400_BAD_REQUEST)
     else:
+        log.info(f"❌ Login failed: Invalid credentials for {username}")
         return Response({
             "status": 400,
             "error": "Invalid username or password."
@@ -384,17 +418,15 @@ def user_profile(request):
     Get current user's profile information.
     Requires: Authorization header with valid token
     """
-    from .models import UserProfile
-    
     user = request.user
-    
+
     # Get user profile if it exists
     try:
         user_profile = UserProfile.objects.get(user=user)
         wallet_address = user_profile.solana_wallet
     except UserProfile.DoesNotExist:
         wallet_address = None
-    
+
     return Response({
         "status": 200,
         "user": {
@@ -408,6 +440,7 @@ def user_profile(request):
     })
 
 
+@csrf_exempt
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def link_wallet(request):
@@ -415,9 +448,11 @@ def link_wallet(request):
     Link a wallet address to the current user account.
     Requires: wallet_address
     """
+    log.info(f"🔥 LINK_WALLET CALLED for user: {request.user.username} 🔥")
     from .models import UserProfile
     
     wallet_address = request.data.get("wallet_address")
+    log.info(f"🔍 Linking wallet: {wallet_address} to user: {request.user.username}")
     
     if not wallet_address:
         return Response({
@@ -471,15 +506,16 @@ def wallet_login(request):
     Creates a user account if one doesn't exist for the wallet.
     Requires: wallet_address
     """
-
     wallet_address = request.data.get("wallet_address")
-    
+    log.debug(f"Logging in with wallet address: {wallet_address}")
+
     if not wallet_address:
+        log.warning("Failed to login using wallet address: No wallet address provided")
         return Response({
             "status": 400,
             "error": "Wallet address is required."
         }, status=status.HTTP_400_BAD_REQUEST)
-    
+
     try:
         # Check if a user profile exists with this wallet address
         try:
@@ -511,7 +547,7 @@ def wallet_login(request):
             },
             "token": token.key
         })
-        
+
     except Exception as e:
         logging.error(f"Error in wallet authentication: {e}")
         return Response({

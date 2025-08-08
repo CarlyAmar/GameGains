@@ -24,6 +24,23 @@ class UserProfile(models.Model):
         """
         return list(Subwallet.objects.filter(user_profile=self.id))
 
+    def user_info(self) -> dict:
+        info = {
+            "profile_id": self.id,
+            "user_id": self.user.id if self.user else None,
+            "username": self.user.username if self.user else None,
+            "solana_wallet": self.solana_wallet if self.solana_wallet else None,
+            "subwallets": [str(subwallet) for subwallet in self.subwallets()]
+        }
+        if self.user:
+            info["user"] = {
+                "id": self.user.id,
+                "username": self.user.username,
+                "last_login": self.user.last_login,
+                "date_joined": self.user.date_joined,
+            }
+        return info
+
     def __str__(self) -> str:
         if self.user and self.user.username:
             return f"{self.id} - {self.user.username}"
