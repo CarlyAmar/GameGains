@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Wallet, Link as LinkIcon, Check, AlertCircle, ChevronDown } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthProvider';
-import { useSecureWallet } from '../../contexts/SecureWalletProvider';
+import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import { ColorTokens, TypographyTokens } from '../../styles/tokens';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
@@ -13,8 +12,7 @@ interface WalletAuthButtonProps {
 }
 
 const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) => {
-  const { linkWallet, user, isFullyAuthenticated, authenticateWithWallet } = useAuth();
-  const { connected: walletConnected, publicKey, connect, balance } = useSecureWallet();
+  const { linkWallet, user, isFullyAuthenticated, authenticateWithWallet, connectWallet, wallet } = useUnifiedAuth();
   const [showWalletSelector, setShowWalletSelector] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState('');
@@ -87,7 +85,8 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
         throw new Error(`${wallet.name} wallet not found`);
       }
 
-      await connect(targetWallet);
+      // Use unified auth provider's connectWallet method
+      const connected = await connectWallet();
       setShowWalletSelector(false);
       
       // After wallet connection, proceed with auth or linking
@@ -98,16 +97,16 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
         // Auto-trigger the link process
         await handleWalletLink();
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Connection failed:', error);
-      setError(`Failed to connect to ${wallet.name}. Please make sure it's installed and try again.`);
+      setError(error.message || 'Failed to connect wallet. Please try again.');
     } finally {
       setConnecting(null);
     }
   };
 
   const handleWalletAuthentication = async () => {
-    if (!publicKey || !authenticateWithWallet) {
+    if (!wallet?.publicKey || !authenticateWithWallet) {
       setError('Wallet authentication not available');
       return;
     }
@@ -116,7 +115,7 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
     setError('');
 
     try {
-      const result = await authenticateWithWallet(publicKey.toString());
+      const result = await authenticateWithWallet(wallet.publicKey.toString());
       if (result) {
         setSuccess(true);
         setTimeout(() => {
@@ -133,7 +132,7 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
   };
 
   const handleWalletLink = async () => {
-    if (!publicKey) {
+    if (!wallet?.publicKey) {
       setError('No wallet connected');
       return;
     }
@@ -142,7 +141,7 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
     setError('');
 
     try {
-      const result = await linkWallet(publicKey.toString());
+      const result = await linkWallet(wallet.publicKey.toString());
       if (result) {
         setSuccess(true);
         setTimeout(() => {
@@ -160,7 +159,7 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
 
   const handleWalletConnect = async () => {
     // If wallet is not connected, show selector first
-    if (!walletConnected || !publicKey) {
+    if (!wallet?.connected || !wallet?.publicKey) {
       setShowWalletSelector(true);
       return;
     }
@@ -176,7 +175,7 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
   const handleWalletConnected = async () => {
     setShowWalletSelector(false);
     // Auto-trigger the appropriate process after wallet connection
-    if (publicKey) {
+    if (wallet?.publicKey) {
       if (mode === 'auth') {
         await handleWalletAuthentication();
       } else if (mode === 'link') {
@@ -186,7 +185,7 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
   };
 
   // If wallet is already linked and matches current wallet (for link mode)
-  if (mode === 'link' && isFullyAuthenticated && user?.wallet_address === publicKey?.toString()) {
+  if (mode === 'link' && isFullyAuthenticated && user?.wallet_address === wallet?.publicKey?.toString()) {
     return (
       <div className={`
         flex items-center justify-center p-3 rounded-lg
@@ -199,7 +198,7 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
   }
 
   // If user has a different wallet linked (for link mode)
-  if (mode === 'link' && user?.wallet_address && user.wallet_address !== publicKey?.toString()) {
+  if (mode === 'link' && user?.wallet_address && user.wallet_address !== wallet?.publicKey?.toString()) {
     return (
       <div className="space-y-3">
         <div className={`
@@ -255,7 +254,7 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
       )}
 
       {/* Main Button */}
-      { !walletConnected && ( 
+      { !wallet?.connected && ( 
         <Button
           onClick={handleWalletConnect}
           disabled={isProcessing}
@@ -279,7 +278,7 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
               ) : (
                 <>
                   <LinkIcon className="w-4 h-4 mr-2" />
-                  {walletConnected ? 'Link Wallet to Account' : 'Connect & Link Wallet'}
+                  {wallet?.connected ? 'Link Wallet to Account' : 'Connect & Link Wallet'}
                 </>
               )}
             </>
@@ -294,23 +293,23 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
       `}>
         <span className={`text-[${ColorTokens.textTertiary}]`}>Wallet Status:</span>
         <span className={`
-          ${walletConnected ? 'text-green-400' : 'text-yellow-400'}
+          ${wallet?.connected ? 'text-green-400' : 'text-yellow-400'}
         `}>
-          {walletConnected ? (
-            <>Connected: {publicKey?.toString().slice(0, 10)}...</>
+          {wallet?.connected ? (
+            <>Connected: {wallet.publicKey?.toString().slice(0, 10)}...</>
           ) : (
             'Not connected'
           )}
         </span>
       </div>
 
-      { walletConnected && publicKey && (
+      { wallet?.connected && wallet.publicKey && (
         <div className="text-right">
           <div className={`
             text-lg font-bold text-[${ColorTokens.accentPrimary}]
             font-[${TypographyTokens.bodySmall}]
           `}>
-            {balance.toFixed(4)} SOL
+            {wallet.balance.toFixed(4)} SOL
           </div>
           <div className={`text-xs text-[${ColorTokens.textTertiary}]`}>
             Available Balance

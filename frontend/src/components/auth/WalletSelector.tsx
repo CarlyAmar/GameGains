@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useSecureWallet } from '../../contexts/SecureWalletProvider';
+import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import { ColorTokens } from '../../styles/tokens';
 import Modal from '../ui/Modal';
 import Card from '../ui/Card';
@@ -27,7 +27,7 @@ const WalletSelector: React.FC<WalletSelectorProps> = ({
   onSuccess,
   title = "Connect Wallet"
 }) => {
-  const { connect } = useSecureWallet();
+  const { connectWallet } = useUnifiedAuth();
   const [selectedNetwork, setSelectedNetwork] = useState<'SOL' | 'ETH'>('SOL');
   const [connecting, setConnecting] = useState<string | null>(null);
 
@@ -74,28 +74,13 @@ const WalletSelector: React.FC<WalletSelectorProps> = ({
 
     setConnecting(walletId);
     try {
-      let targetWallet = null;
-      
-      switch (walletId) {
-        case 'phantom':
-          targetWallet = (window as any).solana?.isPhantom ? (window as any).solana : null;
-          break;
-        case 'solflare':
-          targetWallet = (window as any).solflare;
-          break;
-        case 'backpack':
-          targetWallet = (window as any).backpack;
-          break;
-        default:
-          targetWallet = (window as any).solana;
+      // UnifiedAuthProvider handles wallet connection internally
+      const success = await connectWallet();
+      if (success) {
+        onSuccess();
+      } else {
+        throw new Error('Failed to connect wallet');
       }
-
-      if (!targetWallet) {
-        throw new Error(`${wallet.name} wallet not found`);
-      }
-
-      await connect(targetWallet);
-      onSuccess();
     } catch (error) {
       console.error('Connection failed:', error);
       alert(`Failed to connect to ${wallet.name}. Please make sure it's installed and try again.`);

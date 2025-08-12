@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Wallet, Link as LinkIcon, Check, AlertCircle } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthProvider';
-import { useSecureWallet } from '../../contexts/SecureWalletProvider';
+import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import { ColorTokens } from '../../styles/tokens';
 import Button from '../ui/Button';
 
@@ -10,8 +9,9 @@ interface WalletLinkButtonProps {
 }
 
 const WalletLinkButton: React.FC<WalletLinkButtonProps> = ({ onSuccess }) => {
-  const { linkWallet, user, isFullyAuthenticated } = useAuth();
-  const { connected: walletConnected, publicKey } = useSecureWallet();
+  const { linkWallet, user, isFullyAuthenticated, wallet } = useUnifiedAuth();
+  const walletConnected = wallet?.connected || false;
+  const publicKey = wallet?.publicKey;
   const [isLinking, setIsLinking] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);

@@ -14,8 +14,8 @@ import VIPDashboard from './pages/VIPDashboard';
 import ChallengesPage from './pages/ChallengesPage';
 import ReplaysPage from './pages/ReplaysPage';
 import SettingsPage from './pages/SettingsPage';
-import { SecureWalletProvider } from './contexts/SecureWalletProvider';
-import { AuthProvider } from './contexts/AuthProvider';
+import { UnifiedAuthProvider } from './contexts/UnifiedAuthProvider';
+import UnifiedAuthTest from './components/auth/UnifiedAuthTest';
 import BackendHealthCheck from './components/util/backendhealth';
 
 function App() {
@@ -28,9 +28,8 @@ function App() {
   const backend_url = "http://127.0.0.1:8000/api";
 
   return (
-    <SecureWalletProvider>
-      <AuthProvider>
-        <Router>
+    <UnifiedAuthProvider>
+      <Router>
         <div 
           className="min-h-screen flex"
           style={{ 
@@ -61,6 +60,7 @@ function App() {
                 <Route path="/vip" element={<VIPDashboard />} />
                 <Route path="/replays" element={<ReplaysPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/auth-test" element={<UnifiedAuthTest />} />
               </Routes>
             </main>
             
@@ -68,8 +68,7 @@ function App() {
           </div>
         </div>
         </Router>
-      </AuthProvider>
-    </SecureWalletProvider>
+    </UnifiedAuthProvider>
   );
 }
 

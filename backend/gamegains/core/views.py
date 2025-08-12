@@ -22,6 +22,7 @@ from rest_framework.authtoken.models import Token
 from .logger import get_logger
 
 log = get_logger(__name__)
+log.setLevel(logging.DEBUG)
 
 wallet = None
 game_contract = None
@@ -258,28 +259,28 @@ def register(request):
     username = request.data.get("username")
     email = request.data.get("email")
     password = request.data.get("password")
-    
+
     # Validate input
     if not all([username, email, password]):
         return Response({
             "status": 400,
             "error": "Username, email, and password are required."
         }, status=status.HTTP_400_BAD_REQUEST)
-    
+
     # Check if username already exists
     if User.objects.filter(username=username).exists():
         return Response({
             "status": 400,
             "error": "Username already exists."
         }, status=status.HTTP_400_BAD_REQUEST)
-    
+
     # Check if email already exists
     if User.objects.filter(email=email).exists():
         return Response({
             "status": 400,
             "error": "Email already exists."
         }, status=status.HTTP_400_BAD_REQUEST)
-    
+
     try:
         # Create user
         user = User.objects.create_user(
@@ -448,12 +449,10 @@ def link_wallet(request):
     Link a wallet address to the current user account.
     Requires: wallet_address
     """
-    log.info(f"🔥 LINK_WALLET CALLED for user: {request.user.username} 🔥")
-    from .models import UserProfile
-    
+    user = request.user
     wallet_address = request.data.get("wallet_address")
-    log.info(f"🔍 Linking wallet: {wallet_address} to user: {request.user.username}")
-    
+    log.info(f"Auto-linking User {user.username} with wallet {wallet_address}")
+
     if not wallet_address:
         return Response({
             "status": 400,
@@ -480,7 +479,7 @@ def link_wallet(request):
         # If profile exists but wallet is different, update it
         if not created and user_profile.solana_wallet != wallet_address:
             user_profile.solana_wallet = wallet_address
-            user_profile.save()
+        user_profile.save()
         
         return Response({
             "status": 200,
@@ -521,13 +520,50 @@ def wallet_login(request):
         try:
             user_profile = UserProfile.objects.get(solana_wallet=wallet_address)
             user = user_profile.user
+            
+            # If user_profile exists but has no linked user account, create one
+            if user is None:
+                # Create a user account for this wallet
+                username = f"wallet_{wallet_address[:8]}"  # Use shorter, cleaner username
+                
+                # Ensure username is unique
+                counter = 1
+                base_username = username
+                while User.objects.filter(username=username).exists():
+                    username = f"{base_username}_{counter}"
+                    counter += 1
+                
+                user = User.objects.create_user(
+                    username=username,
+                    email=f"{username}@wallet.local",  # Placeholder email
+                    password=User.objects.make_random_password()  # Random password
+                )
+                
+                # Link the user to the existing profile
+                user_profile.user = user
+                user_profile.save()
+                
         except UserProfile.DoesNotExist:
             # Create a new user account with wallet as the username
-            username = f"solana_{wallet_address}"
+            username = f"wallet_{wallet_address[:8]}"
             
-            # Create user profile
+            # Ensure username is unique
+            counter = 1
+            base_username = username
+            while User.objects.filter(username=username).exists():
+                username = f"{base_username}_{counter}"
+                counter += 1
+            
+            # Create user account
+            user = User.objects.create_user(
+                username=username,
+                email=f"{username}@wallet.local",  # Placeholder email
+                password=User.objects.make_random_password()  # Random password
+            )
+            
+            # Create user profile linked to the new user
             user_profile = UserProfile.objects.create(
-                user=None,
+                user=user,
                 solana_wallet=wallet_address
             )
         

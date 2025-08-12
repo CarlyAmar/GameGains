@@ -52,7 +52,7 @@ class Subwallet(models.Model):
     Model to store subwallet information.
     """
     id: int  # Annotation for ID field added automatically by Django
-    user_profile = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='subwallets')
+    user_profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name='subwallets')
 
     # Add new fields based on what is needed to use the wallet
     solana = models.CharField(max_length=255, unique=True, null=True)  # GG-controlled Solana wallet

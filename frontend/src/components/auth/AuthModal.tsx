@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { ColorTokens } from '../../styles/tokens';
-import { useAuth } from '../../contexts/AuthProvider';
+import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import Modal from '../ui/Modal';
 import LoginForm from './LoginForm';
 import RegisterForm from './RegisterForm';
@@ -18,7 +18,7 @@ const AuthModal: React.FC<AuthModalProps> = ({
   onClose, 
   initialMode = 'login' 
 }) => {
-  const { isLoggedIn } = useAuth();
+  const { isLoggedIn } = useUnifiedAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'wallet'>(initialMode);
 
   const handleSuccess = () => {

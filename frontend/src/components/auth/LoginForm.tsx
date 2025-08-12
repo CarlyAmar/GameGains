@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, User, Lock, LogIn } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthProvider';
+import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import { ColorTokens } from '../../styles/tokens';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
@@ -21,7 +21,7 @@ const LoginForm: React.FC<LoginFormProps> = ({
   mode = 'login',
   compact = false 
 }) => {
-  const { login, register, isAuthenticating } = useAuth();
+  const { login, registerUser, isAuthenticating } = useUnifiedAuth();
   const [formData, setFormData] = useState({
     username: '',
     email: mode === 'register' ? '' : undefined,
@@ -48,7 +48,7 @@ const LoginForm: React.FC<LoginFormProps> = ({
 
     try {
       const success = mode === 'register' 
-        ? await register(formData as { username: string; email: string; password: string })
+        ? await registerUser(formData as { username: string; email: string; password: string })
         : await login(formData as { username: string; password: string });
         
       if (success) {

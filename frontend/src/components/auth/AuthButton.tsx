@@ -1,15 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { User, LogIn, LogOut, Wallet, Link as LinkIcon, ChevronDown } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthProvider';
-import { useSecureWallet } from '../../contexts/SecureWalletProvider';
+import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import { ColorTokens } from '../../styles/tokens';
 import Button from '../ui/Button';
 import LoginForm from './LoginForm';
 import WalletAuthButton from './WalletAuthButton';
 
 const AuthButton: React.FC = () => {
-  const { isLoggedIn, user, logout, isFullyAuthenticated } = useAuth();
-  const { connected: walletConnected, publicKey } = useSecureWallet();
+  const { isLoggedIn, user, logout, isFullyAuthenticated, wallet } = useUnifiedAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [showAutoLinkNotification, setShowAutoLinkNotification] = useState(false);
@@ -34,7 +32,7 @@ const AuthButton: React.FC = () => {
 
   const handleAuthSuccess = () => {
     // Show auto-link notification if wallet was connected during auth
-    if (walletConnected && publicKey) {
+    if (wallet?.connected && wallet?.publicKey) {
       setShowAutoLinkNotification(true);
       setTimeout(() => setShowAutoLinkNotification(false), 3000);
     }
