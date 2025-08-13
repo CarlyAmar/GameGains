@@ -641,6 +641,20 @@ export const UnifiedAuthProvider: React.FC<{
 
             console.log('✅ Wallet connected:', response.publicKey.toString());
             
+            // TODO always hit the backend letting them know we are logged in
+
+            // POST wallet-login
+            await axios.post(`${API_BASE_URL}/auth/wallet-login/`, {
+                wallet_address: response.publicKey.toString(),
+            }).then(res => {
+                console.log("Wallet authenticated with backend ", res);
+            }).catch(err => {
+                console.error('Error during wallet login:', err);
+                setWalletError('Failed to authenticate with wallet. Please try again.');
+                updateAuthState({ isAuthenticating: false });
+                return false;
+            });
+
             // Auto-link if user is logged in and config allows
             if (authConfig.autoLinkOnConnect && authState.isLoggedIn) {
                 console.log('🔗 Auto-linking wallet to logged in user...');
@@ -767,8 +781,40 @@ export const UnifiedAuthProvider: React.FC<{
             
             if (response.data.status === 200) {
                 console.log('✅ Wallet linked successfully:', addressToUse);
-                await refreshProfile(); // Refresh to get updated profile
-                updateAuthState({ isLinking: false });
+                
+                // After linking, authenticate with wallet to update session
+                try {
+                    console.log('🔑 Authenticating with linked wallet...');
+                    const walletAuthResponse = await axios.post(`${API_BASE_URL}/auth/wallet-login/`, {
+                        wallet_address: addressToUse,
+                    });
+                    
+                    if (walletAuthResponse.data.status === 200) {
+                        const { user, token } = walletAuthResponse.data;
+                        
+                        // Update localStorage with new token and user data
+                        localStorage.setItem('auth_token', token);
+                        localStorage.setItem('auth_user', JSON.stringify(user));
+                        
+                        // Update auth state with fresh data
+                        updateAuthState({
+                            user,
+                            token,
+                            isLinking: false,
+                        });
+                        
+                        console.log('✅ Wallet authentication successful after linking');
+                    } else {
+                        console.warn('⚠️ Wallet authentication failed after linking, falling back to profile refresh');
+                        await refreshProfile(); // Fallback to profile refresh
+                        updateAuthState({ isLinking: false });
+                    }
+                } catch (error) {
+                    console.warn('⚠️ Wallet authentication failed after linking:', error);
+                    await refreshProfile(); // Fallback to profile refresh
+                    updateAuthState({ isLinking: false });
+                }
+                
                 return true;
             }
             

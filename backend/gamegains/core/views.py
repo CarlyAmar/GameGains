@@ -14,6 +14,9 @@ import logging
 from django.db import transaction
 from django.db.utils import IntegrityError
 import random
+from django.contrib.auth.hashers import make_password
+import secrets
+import string
 
 from .models import UserProfile
 from django.contrib.auth.models import User
@@ -23,6 +26,108 @@ from .logger import get_logger
 
 log = get_logger(__name__)
 log.setLevel(logging.DEBUG)
+
+
+def generate_random_password(length=12):
+    """Generate a random password for wallet users"""
+    alphabet = string.ascii_letters + string.digits
+    return ''.join(secrets.choice(alphabet) for _ in range(length))
+
+
+def merge_user_accounts(primary_user, secondary_user):
+    """
+    Merge secondary_user account into primary_user account.
+    This handles merging UserProfiles, game data, and other related objects.
+    Returns: (success: bool, message: str)
+    """
+    try:
+        with transaction.atomic():
+            log.info(f"Merging user {secondary_user.username} (ID: {secondary_user.id}) into {primary_user.username} (ID: {primary_user.id})")
+            
+            # Get both user profiles
+            secondary_profile = UserProfile.objects.filter(user=secondary_user).first()
+            primary_profile, created = UserProfile.objects.get_or_create(user=primary_user)
+            
+            if secondary_profile:
+                # Merge game data - update BlackJack games to use primary user's wallet
+                if secondary_profile.solana_wallet:
+                    # Update any BlackJack games from secondary wallet to primary profile
+                    games_updated = BlackJack.objects.filter(wallet=secondary_profile.solana_wallet).update(
+                        wallet=secondary_profile.solana_wallet  # Keep the wallet address but it will be linked to primary user
+                    )
+                    log.info(f"Updated {games_updated} BlackJack games during merge")
+                
+                # Merge subwallets
+                subwallets_updated = secondary_profile.subwallets.update(user_profile=primary_profile)
+                log.info(f"Updated {subwallets_updated} subwallets during merge")
+                
+                # If primary user doesn't have a wallet but secondary does, transfer it
+                if not primary_profile.solana_wallet and secondary_profile.solana_wallet:
+                    primary_profile.solana_wallet = secondary_profile.solana_wallet
+                    primary_profile.save()
+                    log.info(f"Transferred wallet {secondary_profile.solana_wallet} to primary user")
+                
+                # Delete the secondary profile
+                secondary_profile.delete()
+                log.info(f"Deleted secondary user profile {secondary_profile.id}")
+            
+            # Delete secondary user's token
+            try:
+                secondary_token = Token.objects.get(user=secondary_user)
+                secondary_token.delete()
+                log.info(f"Deleted secondary user token")
+            except Token.DoesNotExist:
+                pass
+            
+            # Delete the secondary user account
+            secondary_username = secondary_user.username
+            secondary_user.delete()
+            log.info(f"Deleted secondary user account {secondary_username}")
+            
+            return True, f"Successfully merged account {secondary_username} into {primary_user.username}"
+            
+    except Exception as e:
+        log.error(f"Error merging user accounts: {e}")
+        return False, f"Failed to merge accounts: {str(e)}"
+
+
+def get_profile_from_token(request):
+    """
+    Helper function to get UserProfile from token authentication.
+    All UserProfiles now have backing Users, so this is simplified.
+    Returns: (user_profile, user, error_response)
+    """
+    auth_header = request.META.get('HTTP_AUTHORIZATION')
+    if not auth_header or not auth_header.startswith('Token '):
+        return None, None, Response({
+            "status": 401,
+            "error": "Authentication credentials were not provided."
+        }, status=status.HTTP_401_UNAUTHORIZED)
+    
+    token_key = auth_header.split(' ')[1]
+    
+    try:
+        token = Token.objects.get(key=token_key)
+    except Token.DoesNotExist:
+        return None, None, Response({
+            "status": 401,
+            "error": "Invalid token."
+        }, status=status.HTTP_401_UNAUTHORIZED)
+    
+    if not token.user or not token.user.is_active:
+        return None, None, Response({
+            "status": 401,
+            "error": "Invalid or inactive user."
+        }, status=status.HTTP_401_UNAUTHORIZED)
+    
+    user = token.user
+    try:
+        user_profile = UserProfile.objects.get(user=user)
+        return user_profile, user, None
+    except UserProfile.DoesNotExist:
+        # User exists but no profile, create one
+        user_profile = UserProfile.objects.create(user=user)
+        return user_profile, user, None
 
 wallet = None
 game_contract = None
@@ -413,21 +518,18 @@ def logout(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])  # We handle auth manually with helper
 def user_profile(request):
     """
     Get current user's profile information.
+    All UserProfiles now have backing Users (including wallet-only users).
     Requires: Authorization header with valid token
     """
-    user = request.user
-
-    # Get user profile if it exists
-    try:
-        user_profile = UserProfile.objects.get(user=user)
-        wallet_address = user_profile.solana_wallet
-    except UserProfile.DoesNotExist:
-        wallet_address = None
-
+    user_prof, user, error_response = get_profile_from_token(request)
+    
+    if error_response:
+        return error_response
+    
     return Response({
         "status": 200,
         "user": {
@@ -436,7 +538,7 @@ def user_profile(request):
             "email": user.email,
             "date_joined": user.date_joined,
             "last_login": user.last_login,
-            "wallet_address": wallet_address
+            "wallet_address": user_prof.solana_wallet
         }
     })
 
@@ -463,14 +565,46 @@ def link_wallet(request):
         # Check if this wallet is already linked to another user
         existing_profile = UserProfile.objects.filter(solana_wallet=wallet_address).exclude(user=request.user).first()
         
-        if existing_profile:
-            return Response({
-                "status": 409,
-                "error": f"Wallet {wallet_address} is already linked to another account",
-                "linked_to_user": existing_profile.user.username
-            }, status=status.HTTP_409_CONFLICT)
+        if existing_profile and existing_profile.user:
+            # Check if the existing user is an anonymous wallet-only user
+            if existing_profile.is_anon:
+                log.info(f"Found anonymous wallet user {existing_profile.user.username}, merging into {request.user.username}")
+                
+                # Merge the anonymous account into the current user
+                success, message = merge_user_accounts(request.user, existing_profile.user)
+                
+                if not success:
+                    return Response({
+                        "status": 500,
+                        "error": f"Failed to merge accounts: {message}"
+                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                
+                # Get or create user profile for current user
+                user_profile, created = UserProfile.objects.get_or_create(
+                    user=request.user,
+                    defaults={'solana_wallet': wallet_address}
+                )
+                
+                if not created and user_profile.solana_wallet != wallet_address:
+                    user_profile.solana_wallet = wallet_address
+                    user_profile.save()
+                
+                return Response({
+                    "status": 200,
+                    "message": f"Wallet {wallet_address} linked to user {request.user.username}. Anonymous account merged.",
+                    "user_id": request.user.id,
+                    "wallet_address": wallet_address,
+                    "merged": True
+                })
+            else:
+                # Non-anonymous user already has this wallet - return conflict
+                return Response({
+                    "status": 409,
+                    "error": f"Wallet {wallet_address} is already linked to another registered account",
+                    "linked_to_user": existing_profile.user.username
+                }, status=status.HTTP_409_CONFLICT)
         
-        # Get or create user profile
+        # No existing profile or no conflict - proceed with normal linking
         user_profile, created = UserProfile.objects.get_or_create(
             user=request.user,
             defaults={'solana_wallet': wallet_address}
@@ -486,7 +620,8 @@ def link_wallet(request):
             "message": f"Wallet {wallet_address} linked to user {request.user.username}",
             "user_id": request.user.id,
             "wallet_address": wallet_address,
-            "profile_created": created
+            "profile_created": created,
+            "merged": False
         })
         
     except Exception as e:
@@ -502,11 +637,11 @@ def link_wallet(request):
 def wallet_login(request):
     """
     Authenticate a user with their wallet address only.
-    Creates a user account if one doesn't exist for the wallet.
+    Creates a UserProfile without requiring a User account.
     Requires: wallet_address
     """
     wallet_address = request.data.get("wallet_address")
-    log.debug(f"Logging in with wallet address: {wallet_address}")
+    log.info(f"Logging in with wallet address: {wallet_address}")
 
     if not wallet_address:
         log.warning("Failed to login using wallet address: No wallet address provided")
@@ -520,31 +655,11 @@ def wallet_login(request):
         try:
             user_profile = UserProfile.objects.get(solana_wallet=wallet_address)
             user = user_profile.user
+            log.info(f"Found existing UserProfile for wallet {wallet_address}")
             
-            # If user_profile exists but has no linked user account, create one
-            if user is None:
-                # Create a user account for this wallet
-                username = f"wallet_{wallet_address[:8]}"  # Use shorter, cleaner username
-                
-                # Ensure username is unique
-                counter = 1
-                base_username = username
-                while User.objects.filter(username=username).exists():
-                    username = f"{base_username}_{counter}"
-                    counter += 1
-                
-                user = User.objects.create_user(
-                    username=username,
-                    email=f"{username}@wallet.local",  # Placeholder email
-                    password=User.objects.make_random_password()  # Random password
-                )
-                
-                # Link the user to the existing profile
-                user_profile.user = user
-                user_profile.save()
-                
         except UserProfile.DoesNotExist:
-            # Create a new user account with wallet as the username
+            log.info(f"Creating new User and UserProfile for wallet {wallet_address}")
+            # Create a user account for this wallet
             username = f"wallet_{wallet_address[:8]}"
             
             # Ensure username is unique
@@ -557,14 +672,15 @@ def wallet_login(request):
             # Create user account
             user = User.objects.create_user(
                 username=username,
-                email=f"{username}@wallet.local",  # Placeholder email
-                password=User.objects.make_random_password()  # Random password
+                email=f"{username}@wallet.local",
+                password=generate_random_password()
             )
             
             # Create user profile linked to the new user
             user_profile = UserProfile.objects.create(
                 user=user,
-                solana_wallet=wallet_address
+                solana_wallet=wallet_address,
+                is_anon=True  # Mark as anonymous wallet-only user
             )
         
         # Get or create token

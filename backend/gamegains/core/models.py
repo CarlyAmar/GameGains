@@ -17,6 +17,7 @@ class UserProfile(models.Model):
     # NOTE: this is NOT 1-to-1 because the user may not have registered
     user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='profile', null=True)
     solana_wallet = models.CharField(max_length=255, unique=True, null=True)  # User-controlled wallet
+    is_anon = models.BooleanField(default=False)  # Whether the user is anonymous
 
     def subwallets(self) -> List:
         """
