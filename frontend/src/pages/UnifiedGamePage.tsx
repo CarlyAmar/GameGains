@@ -1,7 +1,7 @@
 import React from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Shield, Lock, Eye } from 'lucide-react';
-import { useSecureWallet } from '../contexts/SecureWalletProvider';
+import { useUnifiedAuth } from '../contexts/UnifiedAuthProvider';
 
 // Import Enhanced Game Components
 import { UnifiedSecureCrashGame } from '../components/games/UnifiedSecureCrashGame';
@@ -119,7 +119,12 @@ const GAME_REGISTRY: Record<string, GameConfig> = {
 
 const UnifiedGamePage: React.FC = () => {
   const { gameId } = useParams<{ gameId: string }>();
-  const { connected, securityLevel, riskScore } = useSecureWallet();
+  const { wallet, isLoggedIn } = useUnifiedAuth();
+  
+  // Provide default security values for now
+  const connected = wallet?.connected || false;
+  const securityLevel = 'medium';
+  const riskScore = 25;
 
   const gameConfig = GAME_REGISTRY[gameId || ''];
   

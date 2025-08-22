@@ -30,7 +30,8 @@ const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle }) => {
     { path: '/streamer-betting', label: 'Streamer Betting', icon: Video },
     { path: '/leaderboard', label: 'Leaderboards', icon: BarChart3 },
     { path: '/vip', label: 'VIP & Rakeback', icon: Crown },
-    { path: '/replays', label: 'Replays', icon: Play }
+    { path: '/replays', label: 'Replays', icon: Play },
+    { path: '/auth-test', label: 'Auth Test', icon: Settings }
   ];
 
   return (

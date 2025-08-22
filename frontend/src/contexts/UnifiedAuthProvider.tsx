@@ -20,7 +20,9 @@ interface User {
     email: string;
     date_joined: string;
     last_login: string | null;
-    wallet_address?: string | null;
+    wallet_address?: string | null;  // User's personal wallet
+    gaming_wallet?: string | null;   // System-controlled gaming wallet
+    gaming_balance?: number;         // Gaming wallet balance in SOL
 }
 
 interface UnifiedAuthState {
@@ -48,6 +50,10 @@ interface UnifiedAuthState {
     // Error States
     lastError: string | null;
     walletError: string | null;
+    
+    // Gaming Wallet States
+    isLoadingGamingWallet: boolean;
+    gamingWalletError: string | null;
 }
 
 interface LoginCredentials {
@@ -83,9 +89,15 @@ interface UnifiedAuthProvider extends UnifiedAuthState {
     getAuthMethod: () => 'none' | 'user-only' | 'wallet-only' | 'unified';
     autoLink: () => Promise<boolean>;
     
+    // Gaming wallet methods
+    getGamingWalletBalance: () => Promise<number | null>;
+    verifyTransferToGamingWallet: (signature: string, amount: number) => Promise<boolean>;
+    refreshGamingWalletInfo: () => Promise<void>;
+    
     // Error handling
     clearError: () => void;
     clearWalletError: () => void;
+    clearGamingWalletError: () => void;
 }
 
 /**
@@ -187,6 +199,10 @@ export const UnifiedAuthProvider: React.FC<{
         // Error states
         lastError: null,
         walletError: null,
+        
+        // Gaming wallet states
+        isLoadingGamingWallet: false,
+        gamingWalletError: null,
     });
 
     /**
@@ -239,6 +255,15 @@ export const UnifiedAuthProvider: React.FC<{
     
     const clearWalletError = useCallback(() => {
         updateAuthState({ walletError: null });
+    }, [updateAuthState]);
+    
+    const setGamingWalletError = useCallback((error: string) => {
+        updateAuthState({ gamingWalletError: error });
+        console.error('Gaming Wallet Error:', error);
+    }, [updateAuthState]);
+    
+    const clearGamingWalletError = useCallback(() => {
+        updateAuthState({ gamingWalletError: null });
     }, [updateAuthState]);
     
     // Input validation helpers
@@ -895,6 +920,115 @@ export const UnifiedAuthProvider: React.FC<{
     }, [authState.isLoggedIn, authState.user, authState.wallet, linkWallet]);
 
     /**
+     * Gaming Wallet Methods
+     */
+    const getGamingWalletBalance = useCallback(async (): Promise<number | null> => {
+        if (!authState.token) {
+            setGamingWalletError('Must be logged in to get gaming wallet balance');
+            return null;
+        }
+
+        updateAuthState({ isLoadingGamingWallet: true });
+        clearGamingWalletError();
+
+        try {
+            const response = await axios.get(`${API_BASE_URL}/auth/gaming-wallet/balance/`);
+            
+            if (response.data.status === 200) {
+                const balanceSol = response.data.balance_sol;
+                
+                // Update user state with new gaming balance
+                if (authState.user) {
+                    updateAuthState({
+                        user: { ...authState.user, gaming_balance: balanceSol },
+                        isLoadingGamingWallet: false
+                    });
+                }
+                
+                console.log('✅ Gaming wallet balance retrieved:', balanceSol);
+                return balanceSol;
+            } else {
+                setGamingWalletError('Failed to get gaming wallet balance');
+                updateAuthState({ isLoadingGamingWallet: false });
+                return null;
+            }
+        } catch (error: any) {
+            const errorMsg = error.response?.data?.error || error.message || 'Failed to get gaming wallet balance';
+            setGamingWalletError(errorMsg);
+            updateAuthState({ isLoadingGamingWallet: false });
+            return null;
+        }
+    }, [authState.token, authState.user, updateAuthState, setGamingWalletError, clearGamingWalletError]);
+
+    const verifyTransferToGamingWallet = useCallback(async (signature: string, amount: number): Promise<boolean> => {
+        if (!authState.token) {
+            setGamingWalletError('Must be logged in to verify transfer');
+            return false;
+        }
+
+        updateAuthState({ isLoadingGamingWallet: true });
+        clearGamingWalletError();
+
+        try {
+            const response = await axios.post(`${API_BASE_URL}/auth/gaming-wallet/verify-transfer/`, {
+                transaction_signature: signature,
+                amount: amount
+            });
+            
+            if (response.data.status === 200) {
+                const newBalance = response.data.new_balance_sol;
+                
+                // Update user state with new gaming balance
+                if (authState.user) {
+                    updateAuthState({
+                        user: { ...authState.user, gaming_balance: newBalance },
+                        isLoadingGamingWallet: false
+                    });
+                }
+                
+                console.log('✅ Transfer to gaming wallet verified:', newBalance);
+                return true;
+            } else {
+                setGamingWalletError(response.data.error || 'Transfer verification failed');
+                updateAuthState({ isLoadingGamingWallet: false });
+                return false;
+            }
+        } catch (error: any) {
+            const errorMsg = error.response?.data?.error || error.message || 'Transfer verification failed';
+            setGamingWalletError(errorMsg);
+            updateAuthState({ isLoadingGamingWallet: false });
+            return false;
+        }
+    }, [authState.token, authState.user, updateAuthState, setGamingWalletError, clearGamingWalletError]);
+
+    const refreshGamingWalletInfo = useCallback(async (): Promise<void> => {
+        if (!authState.token) return;
+
+        try {
+            const response = await axios.get(`${API_BASE_URL}/auth/gaming-wallet/info/`);
+            
+            if (response.data.status === 200) {
+                const gamingWallet = response.data.gaming_wallet;
+                
+                // Update user state with gaming wallet info
+                if (authState.user) {
+                    updateAuthState({
+                        user: { 
+                            ...authState.user, 
+                            gaming_wallet: gamingWallet.address,
+                            gaming_balance: gamingWallet.cached_balance_sol
+                        }
+                    });
+                }
+                
+                console.log('✅ Gaming wallet info refreshed');
+            }
+        } catch (error: any) {
+            console.error('Failed to refresh gaming wallet info:', error);
+        }
+    }, [authState.token, authState.user, updateAuthState]);
+
+    /**
      * Utility Methods
      */
     const reset = useCallback(() => {
@@ -911,6 +1045,8 @@ export const UnifiedAuthProvider: React.FC<{
             isLinking: false,
             lastError: null,
             walletError: null,
+            isLoadingGamingWallet: false,
+            gamingWalletError: null,
         });
     }, [clearAuthData, updateAuthState]);
 
@@ -942,6 +1078,11 @@ export const UnifiedAuthProvider: React.FC<{
         linkWallet,
         unlinkWallet,
         
+        // Gaming wallet methods
+        getGamingWalletBalance,
+        verifyTransferToGamingWallet,
+        refreshGamingWalletInfo,
+        
         // Utility methods
         refreshProfile,
         reset,
@@ -952,6 +1093,7 @@ export const UnifiedAuthProvider: React.FC<{
         // Error handling
         clearError,
         clearWalletError,
+        clearGamingWalletError,
     };
 
     return (

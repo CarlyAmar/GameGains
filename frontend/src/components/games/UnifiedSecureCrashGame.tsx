@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useSecureWallet } from '../../contexts/SecureWalletProvider';
+import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 
 interface CrashGameState {
   roundId: string;

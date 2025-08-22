@@ -5,6 +5,10 @@ import random
 import hashlib
 from typing import List
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class UserProfile(models.Model):
     """
@@ -19,19 +23,31 @@ class UserProfile(models.Model):
     solana_wallet = models.CharField(max_length=255, unique=True, null=True)  # User-controlled wallet
     is_anon = models.BooleanField(default=False)  # Whether the user is anonymous
 
-    def subwallets(self) -> List:
-        """
-        Returns all subwallets associated with this user profile.
-        """
-        return list(Subwallet.objects.filter(user_profile=self.id))
+
+    @property
+    def gaming_wallet_address(self):
+        """Get the gaming wallet address"""
+        try:
+            return self.subwallet.solana_address
+        except:
+            return None
+
+    @property
+    def gaming_wallet_balance(self):
+        """Get the cached gaming wallet balance"""
+        try:
+            return float(self.subwallet.cached_balance)
+        except:
+            return 0.0
 
     def user_info(self) -> dict:
         info = {
             "profile_id": self.id,
             "user_id": self.user.id if self.user else None,
             "username": self.user.username if self.user else None,
-            "solana_wallet": self.solana_wallet if self.solana_wallet else None,
-            "subwallets": [str(subwallet) for subwallet in self.subwallets()]
+            "solana_wallet": self.solana_wallet if self.solana_wallet else None,  # User's personal wallet
+            "gaming_wallet": self.gaming_wallet_address,  # System-controlled gaming wallet
+            "gaming_balance": self.gaming_wallet_balance  # Gaming wallet balance
         }
         if self.user:
             info["user"] = {
@@ -50,18 +66,67 @@ class UserProfile(models.Model):
 
 class Subwallet(models.Model):
     """
-    Model to store subwallet information.
+    Model to store gaming wallet information.
+    Each UserProfile has exactly one Subwallet (gaming wallet) that GameGains controls.
     """
     id: int  # Annotation for ID field added automatically by Django
-    user_profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name='subwallets')
+    
+    # 1:1 relationship - each UserProfile has exactly one gaming wallet
+    user_profile = models.OneToOneField(UserProfile, on_delete=models.CASCADE, related_name='subwallet')
 
-    # Add new fields based on what is needed to use the wallet
-    solana = models.CharField(max_length=255, unique=True, null=True)  # GG-controlled Solana wallet
-    solana_private_key = models.CharField(max_length=255, null=True)  # Private key for the Solana wallet
-    # TODO: Add additional wallet types
+    # System-controlled Solana gaming wallet
+    solana_address = models.CharField(max_length=255, unique=True)  # Public key
+    solana_private_key = models.CharField(max_length=500)  # Encrypted private key
+    
+    # Metadata
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_transaction = models.DateTimeField(null=True, blank=True)
+    
+    # Balance cache for performance
+    cached_balance = models.DecimalField(max_digits=20, decimal_places=9, default=0)
+    balance_updated_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
-        return f"{self.id}"
+        return f"Gaming wallet for {self.user_profile.id}"
+
+    @classmethod
+    def create_for_profile(cls, user_profile):
+        """Create a new gaming wallet with generated keys for a UserProfile"""
+        # Check if subwallet already exists to prevent duplicates
+        try:
+            existing = cls.objects.get(user_profile=user_profile)
+            logger.info(f"Gaming wallet already exists for UserProfile {user_profile.id}")
+            return existing
+        except cls.DoesNotExist:
+            pass  # Continue with creation
+            
+        from solders.keypair import Keypair
+        from .wallet import encrypt_private_key
+        
+        # Generate new Solana keypair
+        keypair = Keypair()
+        solana_address = str(keypair.pubkey())
+        
+        # Convert keypair to JSON array string and encrypt it
+        private_key_bytes = bytes(keypair)
+        private_key_json = f"[{','.join(str(b) for b in private_key_bytes)}]"
+        encrypted_private_key = encrypt_private_key(private_key_json)
+        
+        try:
+            return cls.objects.create(
+                user_profile=user_profile,
+                solana_address=solana_address,
+                solana_private_key=encrypted_private_key
+            )
+        except Exception as e:
+            # Handle race condition - try to get existing one
+            try:
+                existing = cls.objects.get(user_profile=user_profile)
+                logger.info(f"Gaming wallet created concurrently for UserProfile {user_profile.id}")
+                return existing
+            except cls.DoesNotExist:
+                logger.error(f"Failed to create gaming wallet for UserProfile {user_profile.id}: {e}")
+                raise e
 
 
 class CommonFields(models.Model):
@@ -144,8 +209,23 @@ class BlackJack(GameCommonFields):
     def sha256(self) -> str:
         """Returns the SHA256 of the game seed (+salt)."""
         return hashlib.sha256(self.hashstring.encode()).hexdigest()
-    
+
     @property
     def hashstring(self) -> str:
         """Returns the hashstring for the game."""
         return f"{self.seed}{self.id}{self.salt}"
+
+
+# Django signals for automatic subwallet creation
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+
+@receiver(post_save, sender=UserProfile)
+def create_gaming_wallet(sender, instance, created, **kwargs):
+    """Automatically create a gaming wallet when a new UserProfile is created"""
+    if created:
+        try:
+            Subwallet.create_for_profile(instance)
+            logger.info(f"Created gaming wallet for UserProfile {instance.id}")
+        except Exception as e:
+            logger.error(f"Failed to create gaming wallet for UserProfile {instance.id}: {e}")

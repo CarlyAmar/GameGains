@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Play, RotateCcw, Spade, Heart, Diamond, Club } from 'lucide-react';
-import { useSecureWallet } from '../../contexts/SecureWalletProvider';
+import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
 import axios from 'axios';
@@ -75,7 +75,13 @@ interface GameState {
 
 const SimpleBlackjackGame: React.FC = () => {
   const api_base = 'http://127.0.0.1:8000/api';
-  const { connected, balance, publicKey, wallet } = useSecureWallet();
+  const { wallet, isLoggedIn } = useUnifiedAuth();
+  
+  // Extract wallet properties
+  const connected = wallet?.connected || false;
+  const balance = wallet?.balance || 0;
+  const publicKey = wallet?.publicKey || null;
+  const walletAdapter = wallet?.walletAdapter || null;
   
   // Solana contract integration
   const [solanaContract, setSolanaContract] = useState<SolanaGameContract | null>(null);
@@ -100,9 +106,9 @@ const SimpleBlackjackGame: React.FC = () => {
     if (connected && publicKey) {
       try {
         const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
-        console.log('Wallet object:', wallet);
-        console.log('Wallet publicKey:', wallet?.publicKey);
-        const provider = new AnchorProvider(connection, wallet as any, {});
+        console.log('Wallet object:', walletAdapter);
+        console.log('Wallet publicKey:', walletAdapter?.publicKey);
+        const provider = new AnchorProvider(connection, walletAdapter as any, {});
         const contract = new SolanaGameContract(connection);
         await contract.initialize(provider);
         setSolanaContract(contract);

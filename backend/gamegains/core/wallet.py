@@ -298,5 +298,109 @@ class SolanaGameContract:
             return 0
 
 
+# Gaming wallet (Subwallet) management utilities
+import os
+from django.conf import settings
+
+def get_or_create_encryption_key():
+    """Get or create encryption key for gaming wallet private keys"""
+    try:
+        from cryptography.fernet import Fernet
+        key_file = os.path.join(settings.BASE_DIR, 'gaming_wallet.key')
+        
+        if os.path.exists(key_file):
+            with open(key_file, 'rb') as f:
+                return f.read()
+        else:
+            key = Fernet.generate_key()
+            with open(key_file, 'wb') as f:
+                f.write(key)
+            logging.info("Created new encryption key for gaming wallets")
+            return key
+    except ImportError:
+        logging.warning("cryptography not installed, using basic encoding")
+        return b"basic_key_placeholder"  # Fallback for now
+
+def encrypt_private_key(private_key_str):
+    """Encrypt private key for storage"""
+    try:
+        from cryptography.fernet import Fernet
+        fernet = Fernet(get_or_create_encryption_key())
+        return fernet.encrypt(private_key_str.encode()).decode()
+    except ImportError:
+        # Fallback: just return the key (not secure, but works for development)
+        logging.warning("Using unencrypted private key storage - install cryptography for production")
+        return private_key_str
+
+def decrypt_private_key(encrypted_key):
+    """Decrypt private key for use"""
+    try:
+        from cryptography.fernet import Fernet
+        fernet = Fernet(get_or_create_encryption_key())
+        return fernet.decrypt(encrypted_key.encode()).decode()
+    except ImportError:
+        # Fallback: assume it's not encrypted
+        return encrypted_key
+
+class SubwalletManager:
+    """Manager for system-controlled gaming wallets"""
+    
+    @staticmethod
+    def get_wallet_for_subwallet(subwallet):
+        """Get Wallet instance for a gaming wallet"""
+        try:
+            # Decrypt the private key
+            private_key_str = decrypt_private_key(subwallet.solana_private_key)
+            
+            # Convert JSON array string back to bytes
+            import json
+            private_key_bytes = bytes(json.loads(private_key_str))
+            
+            # Create keypair from bytes
+            from solders.keypair import Keypair
+            keypair = Keypair.from_bytes(private_key_bytes)
+            
+            # Create wallet instance with the keypair
+            wallet = Wallet.__new__(Wallet)
+            wallet._client = Client(Wallet.Network.DEV.value)
+            wallet._keypair = keypair
+            wallet.public_key = keypair.pubkey()
+            
+            return wallet
+        except Exception as e:
+            logging.error(f"Failed to get wallet for subwallet {subwallet.id}: {e}")
+            return None
+    
+    @staticmethod
+    def get_balance(subwallet):
+        """Get current balance for a gaming wallet"""
+        try:
+            wallet = Wallet(public_key=subwallet.solana_address)
+            return wallet.balance()
+        except Exception as e:
+            logging.error(f"Failed to get balance for subwallet {subwallet.id}: {e}")
+            return 0
+    
+    @staticmethod
+    def transfer_from_subwallet(subwallet, recipient_address, amount_lamports):
+        """Transfer SOL from gaming wallet to recipient"""
+        wallet = SubwalletManager.get_wallet_for_subwallet(subwallet)
+        if not wallet:
+            return False, "Failed to access gaming wallet"
+        
+        try:
+            result = wallet.send(None, recipient_address, amount_lamports)
+            
+            # Update last transaction time
+            from django.utils import timezone
+            subwallet.last_transaction = timezone.now()
+            subwallet.save()
+            
+            return True, result
+        except Exception as e:
+            logging.error(f"Transfer failed from subwallet {subwallet.id}: {e}")
+            return False, str(e)
+
+
 if __name__ == "__main__":
     pass
