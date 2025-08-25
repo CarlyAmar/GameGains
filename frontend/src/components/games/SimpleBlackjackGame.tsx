@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Play, RotateCcw, Spade, Heart, Diamond, Club } from 'lucide-react';
 import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import Button from '../ui/Button';
@@ -75,7 +75,7 @@ interface GameState {
 
 const SimpleBlackjackGame: React.FC = () => {
   const api_base = 'http://127.0.0.1:8000/api';
-  const { wallet, isLoggedIn } = useUnifiedAuth();
+  const { wallet, isLoggedIn, user, getGamingWalletBalance } = useUnifiedAuth();
   
   // Extract wallet properties
   const connected = wallet?.connected || false;
@@ -83,9 +83,13 @@ const SimpleBlackjackGame: React.FC = () => {
   const publicKey = wallet?.publicKey || null;
   const walletAdapter = wallet?.walletAdapter || null;
   
+  // Gaming wallet balance
+  const gamingBalance = user?.gaming_balance || 0;
+  
   // Solana contract integration
   const [solanaContract, setSolanaContract] = useState<SolanaGameContract | null>(null);
   const [contractBalance, setContractBalance] = useState<number>(0);
+  
   
   // Game metadata
   const [gameID, setGameID] = useState<number | null>(null);
@@ -118,6 +122,7 @@ const SimpleBlackjackGame: React.FC = () => {
         setContractBalance(balance);
         
         console.log('🎮 Solana contract integration ready');
+        console.log('🎮 Contract balance:', balance);
       } catch (error) {
         console.error('Failed to initialize Solana contract:', error);
       }
@@ -128,6 +133,15 @@ const SimpleBlackjackGame: React.FC = () => {
   useEffect(() => {
     initSolanaContract();
   }, [connected , publicKey]);
+
+  // Refresh gaming wallet balance when user logs in (only once per session)
+  useEffect(() => {
+    if (isLoggedIn && user?.id && (user.gaming_balance === undefined || user.gaming_balance === 0)) {
+      console.log("Fetching gaming wallet balance for user", user.id);
+      getGamingWalletBalance();
+    }
+  }, [isLoggedIn, user?.id, user?.gaming_balance]);
+
 
   useEffect(() => {
     if (!gameID) 
@@ -140,6 +154,11 @@ const SimpleBlackjackGame: React.FC = () => {
   const createGame = async (): Promise<void> => {
     if (!publicKey) {
       alert("Please connect your wallet first");
+      return;
+    }
+
+    if (betAmount > gamingBalance) {
+      alert(`Insufficient gaming wallet balance. You have ${gamingBalance.toFixed(4)} SOL available.`);
       return;
     }
 
@@ -242,11 +261,14 @@ const SimpleBlackjackGame: React.FC = () => {
       .catch(error => {
         console.error("Error loading game state:", error);
         console.error("Reason: ", error.response?.data || error.message);
+      })
+      .finally(() => {
+
       });
   }
 
   const canDoubleDown = () => {
-    return gameStateBJ.hits === 0 && !gameStateBJ.doubledown && betAmount * 2 <= balance && !gameStateBJ.finished;
+    return gameStateBJ.hits === 0 && !gameStateBJ.doubledown && betAmount * 2 <= gamingBalance && !gameStateBJ.finished;
   }
 
   const getSuitIcon = (suit: string, className: string = 'w-4 h-4') => {
@@ -270,6 +292,10 @@ const SimpleBlackjackGame: React.FC = () => {
       key: publicKey
     }).then(response => {
       loadGameState();
+      // Refresh gaming wallet balance after action (especially when game finishes)
+      if (isLoggedIn) {
+        getGamingWalletBalance();
+      }
     }).catch(error => {
       console.error(`Error ${action}ing:`, error);
       alert(`Failed to ${action}. Please try again.`);
@@ -335,7 +361,7 @@ const SimpleBlackjackGame: React.FC = () => {
     );
   };
 
-  console.log("Player hand: ", gameStateBJ.player_hand);
+  //console.log("Player hand: ", gameStateBJ.player_hand);
 
   return (
     <div className="min-h-screen bg-black text-white p-6">
@@ -430,10 +456,16 @@ const SimpleBlackjackGame: React.FC = () => {
             
             {/* Balance */}
             <div className="bg-gray-800 rounded-lg p-4 mb-6">
-              <div className="text-sm text-gray-400">Wallet Balance</div>
-              <div className="text-2xl font-bold text-green-400">{connected ? balance.toFixed(4) : '0.0000'} SOL</div>
+              <div className="text-sm text-gray-400">Gaming Wallet Balance</div>
+              <div className="text-2xl font-bold text-yellow-400">{gamingBalance.toFixed(4)} SOL</div>
+              <div className="text-sm text-gray-400 mt-2">Personal Wallet {connected ? '(Connected)' : '(Disconnected)'}</div>
+              <div className="text-lg font-bold text-green-400">{connected ? balance.toFixed(4) : '0.0000'} SOL</div>
               <div className="text-sm text-gray-400 mt-2">Contract Balance</div>
               <div className="text-lg font-bold text-blue-400">{contractBalance.toFixed(4)} SOL</div>
+              {/* Debug info */}
+              <div className="text-xs text-gray-500 mt-2">
+                Debug: connected={connected.toString()}, balance={balance}, contract={contractBalance}
+              </div>
             </div>
 
             {/* Bet Amount */}
@@ -448,7 +480,7 @@ const SimpleBlackjackGame: React.FC = () => {
                   onChange={(e) => setBetAmount(parseFloat(e.target.value) || 0)}
                   step="0.01"
                   min="0.01"
-                  max={connected ? balance : 0}
+                  max={gamingBalance}
                   disabled={gameID !== null}
                   className="flex-1 px-3 py-2 bg-gray-800 border border-gray-600 rounded-lg text-white disabled:opacity-50"
                 />
