@@ -68,7 +68,8 @@ const WalletLinkButton: React.FC<WalletLinkButtonProps> = ({ onSuccess }) => {
           <div className="text-sm">
             <div className="font-medium">Different wallet linked</div>
             <div className="text-xs opacity-80">
-              Current: {user.wallet_address.slice(0, 8)}...{user.wallet_address.slice(-8)}
+              Linked:  {user.wallet_address.slice(0, 8)}...{user.wallet_address.slice(-8)}
+              Current: {publicKey?.toString()}
             </div>
           </div>
         </div>

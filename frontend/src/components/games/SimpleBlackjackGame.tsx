@@ -1,8 +1,9 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Play, RotateCcw, Spade, Heart, Diamond, Club } from 'lucide-react';
+import { Play, RotateCcw, Spade, Heart, Diamond, Club, Plus } from 'lucide-react';
 import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
+import TransferToGamingWallet from '../TransferToGamingWallet';
 import axios from 'axios';
 import { Connection } from '@solana/web3.js';
 import { AnchorProvider } from '@coral-xyz/anchor';
@@ -90,6 +91,9 @@ const SimpleBlackjackGame: React.FC = () => {
   const [solanaContract, setSolanaContract] = useState<SolanaGameContract | null>(null);
   const [contractBalance, setContractBalance] = useState<number>(0);
   
+  // Transfer modal state
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  
   
   // Game metadata
   const [gameID, setGameID] = useState<number | null>(null);
@@ -152,8 +156,8 @@ const SimpleBlackjackGame: React.FC = () => {
   const [betAmount, setBetAmount] = useState(0.1);
  
   const createGame = async (): Promise<void> => {
-    if (!publicKey) {
-      alert("Please connect your wallet first");
+    if (!isLoggedIn || !user) {
+      alert("Please log in to play");
       return;
     }
 
@@ -162,36 +166,23 @@ const SimpleBlackjackGame: React.FC = () => {
       return;
     }
 
-    if (!solanaContract) {
-      alert("Unable to connect to broker");
-      console.error("Solana contract is not initialized");
+    const gameExists = gameID !== null && gameID !== undefined;
+
+    if (gameExists) {
+      alert('Game already in progress. Finish or reset the current game first.');
+      return;
     }
 
     try {
-      console.log('🎮 Creating game with Solana contract integration...');
+      console.log('🎮 Creating blackjack game with gaming wallet, bet:', betAmount, 'SOL');
 
-      await initSolanaContract();
-      
-      // Step 1: Create transaction on Solana contract
-      const txSignature = await solanaContract.createGameTransaction(
-        publicKey,
-        betAmount,
-        'blackjack'
-      );
-
-      if (!txSignature) {
-        console.error("Transaction failed to create");
-        alert("Failed to create transaction. Please try again.");
-        return;
-      }
-      
-      console.log('🎮 Solana transaction completed:', txSignature);
-
-      // Step 2: Create game in backend with transaction signature
+      // Create game in backend - server will handle gaming wallet transactions
       const response = await axios.post(api_base + '/blackjack', {
-        key: publicKey.toString(),
         bet: betAmount,
-        transaction_signature: txSignature // Pass the Solana transaction signature
+      }, {
+        headers: {
+          'Authorization': `Token ${localStorage.getItem('auth_token')}`
+        }
       });
 
       if (response.data.error || response.status !== 200) {
@@ -231,7 +222,11 @@ const SimpleBlackjackGame: React.FC = () => {
       })
     }
     
-    axios.get(`${api_base}/blackjack/${gameID}/`)
+    axios.get(`${api_base}/blackjack/${gameID}/`, {
+      headers: {
+        'Authorization': `Token ${localStorage.getItem('auth_token')}`
+      }
+    })
       .then(response => {
         const data = response.data.state;
         console.log("Game state loaded:", data);
@@ -289,7 +284,10 @@ const SimpleBlackjackGame: React.FC = () => {
     }
     axios.post(`${api_base}/blackjack/${gameID}/`, {
       action: action,
-      key: publicKey
+    }, {
+      headers: {
+        'Authorization': `Token ${localStorage.getItem('auth_token')}`
+      }
     }).then(response => {
       loadGameState();
       // Refresh gaming wallet balance after action (especially when game finishes)
@@ -456,7 +454,18 @@ const SimpleBlackjackGame: React.FC = () => {
             
             {/* Balance */}
             <div className="bg-gray-800 rounded-lg p-4 mb-6">
-              <div className="text-sm text-gray-400">Gaming Wallet Balance</div>
+              <div className="flex items-center justify-between mb-2">
+                <div className="text-sm text-gray-400">Gaming Wallet Balance</div>
+                <Button
+                  onClick={() => setShowTransferModal(true)}
+                  variant="outline"
+                  size="sm"
+                  icon={<Plus className="w-3 h-3" />}
+                  className="text-xs px-2 py-1"
+                >
+                  Add Funds
+                </Button>
+              </div>
               <div className="text-2xl font-bold text-yellow-400">{gamingBalance.toFixed(4)} SOL</div>
               <div className="text-sm text-gray-400 mt-2">Personal Wallet {connected ? '(Connected)' : '(Disconnected)'}</div>
               <div className="text-lg font-bold text-green-400">{connected ? balance.toFixed(4) : '0.0000'} SOL</div>
@@ -529,6 +538,20 @@ const SimpleBlackjackGame: React.FC = () => {
           </Card>
         </div>
       </div>
+      
+      {/* Transfer Modal */}
+      {showTransferModal && (
+        <TransferToGamingWallet
+          isModal={true}
+          onClose={() => setShowTransferModal(false)}
+          onSuccess={async (amount) => {
+            setShowTransferModal(false);
+            // The TransferToGamingWallet component already calls getGamingWalletBalanceFromNetwork
+            // But let's also refresh the local balance display
+            getGamingWalletBalance();
+          }}
+        />
+      )}
     </div>
   );
 };

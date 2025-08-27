@@ -91,6 +91,7 @@ interface UnifiedAuthProvider extends UnifiedAuthState {
     
     // Gaming wallet methods
     getGamingWalletBalance: () => Promise<number | null>;
+    getGamingWalletBalanceFromNetwork: () => Promise<number | null>;
     verifyTransferToGamingWallet: (signature: string, amount: number) => Promise<boolean>;
     refreshGamingWalletInfo: () => Promise<void>;
     
@@ -960,6 +961,40 @@ export const UnifiedAuthProvider: React.FC<{
         }
     }, [authState.token, authState.user, updateAuthState, setGamingWalletError, clearGamingWalletError]);
 
+    const getGamingWalletBalanceFromNetwork = useCallback(async (): Promise<number | null> => {
+        if (!authState.user?.gaming_wallet) {
+            setGamingWalletError('Gaming wallet address not available');
+            return null;
+        }
+
+        clearGamingWalletError();
+
+        try {
+            // Connect directly to Solana network to get balance
+            const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
+            const publicKey = new PublicKey(authState.user.gaming_wallet);
+            
+            const balanceLamports = await connection.getBalance(publicKey);
+            const balanceSol = balanceLamports / 1_000_000_000; // Convert lamports to SOL
+            
+            console.log('📡 Network gaming wallet balance:', balanceSol, 'SOL');
+            
+            // Update user state with network-verified balance
+            if (authState.user) {
+                updateAuthState({
+                    user: { ...authState.user, gaming_balance: balanceSol }
+                });
+            }
+            
+            return balanceSol;
+        } catch (error: any) {
+            const errorMsg = error.message || 'Failed to get gaming wallet balance from network';
+            setGamingWalletError(errorMsg);
+            console.error('❌ Network balance fetch error:', error);
+            return null;
+        }
+    }, [authState.user, updateAuthState, setGamingWalletError, clearGamingWalletError]);
+
     const verifyTransferToGamingWallet = useCallback(async (signature: string, amount: number): Promise<boolean> => {
         if (!authState.token) {
             setGamingWalletError('Must be logged in to verify transfer');
@@ -974,7 +1009,7 @@ export const UnifiedAuthProvider: React.FC<{
                 transaction_signature: signature,
                 amount: amount
             });
-            
+
             if (response.data.status === 200) {
                 const newBalance = response.data.new_balance_sol;
                 
@@ -1080,6 +1115,7 @@ export const UnifiedAuthProvider: React.FC<{
         
         // Gaming wallet methods
         getGamingWalletBalance,
+        getGamingWalletBalanceFromNetwork,
         verifyTransferToGamingWallet,
         refreshGamingWalletInfo,
         

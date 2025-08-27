@@ -194,17 +194,23 @@ def contract_info(request):
 
 @ensure_csrf_cookie
 @api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def create_blackjack(request):
     """
-    Creates a blackjack game and returns the game ID.
+    Creates a blackjack game using gaming wallet balance.
     Requires: 
-    - key: The public key of the user wallet.
     - bet: The amount to bet in the game.
-    - transaction_signature: (Optional) Solana transaction signature for bet verification
     """
-    key = request.data.get("key")
-    if not key or not isinstance(key, str):
-        return Response({"status": 400, "error": "Invalid or missing public key."})
+    # Get user profile and gaming wallet
+    user_prof, user, error_response = get_profile_from_token(request)
+    if error_response:
+        return error_response
+
+    if not user_prof.subwallet:
+        return Response({
+            "status": 400, 
+            "error": "Gaming wallet not found. Please set up your gaming wallet first."
+        })
 
     # Check bet amount
     bet_amount = request.data.get("bet")
@@ -213,52 +219,37 @@ def create_blackjack(request):
     if bet_amount is None or bet_amount <= 0:
         return Response({"status": 400, "error": "Invalid bet amount."})
 
-    # Get transaction signature if provided
-    tx_signature = request.data.get("transaction_signature")
-    if not tx_signature:
-        raise ValueError("Transaction signature is required for game creation.")
+    # Use gaming wallet address as the key for game identification
+    gaming_wallet_address = user_prof.subwallet.solana_address
 
     logger = logging.getLogger(__name__)
     logger.error("DEBUG: Creating blackjack game")
-    log.info("Creating blackjack game", flush=True)
-    # Verify Solana transaction if signature provided
-    if tx_signature and game_contract:
-        try:
-            is_valid = game_contract.verify_game_transaction(
-                tx_signature, 
-                bet_amount, 
-                key
-            )
-            if not is_valid:
-                log.info(f"Invalid Solana transaction: {tx_signature}")
-                return Response({
-                    "status": 400, 
-                    "error": "Invalid Solana transaction. Please try again."
-                })
-            logging.info(f"✅ Solana transaction {tx_signature} verified for game creation")
-        except Exception as e:
-            logging.error(f"Error verifying Solana transaction: {e}")
-            return Response({
-                "status": 500, 
-                "error": "Failed to verify Solana transaction."
-            })
+    log.info("Creating blackjack game with gaming wallet", flush=True)
 
-    # Check user balance
+    # Check gaming wallet balance
     try:
-        user_balance = Wallet(public_key=key).balance()
+        from .wallet import SubwalletManager
+        gaming_balance_lamports = SubwalletManager.get_balance(user_prof.subwallet)
+        gaming_balance_sol = gaming_balance_lamports / 1_000_000_000
+        
+        log.info(f"Gaming wallet balance: {gaming_balance_sol} SOL")
     except Exception as e:
-        logging.error(f"Failed to retrieve user balance: {e}")
-        return Response({"status": 500, "error": "Failed to retrieve user balance."})
-    if user_balance < bet_amount:
-        return Response({"status": 400, "error": "Insufficient balance."})
+        logging.error(f"Failed to retrieve gaming wallet balance: {e}")
+        return Response({"status": 500, "error": "Failed to retrieve gaming wallet balance."})
+    
+    if gaming_balance_sol < bet_amount:
+        return Response({
+            "status": 400, 
+            "error": f"Insufficient gaming wallet balance. You have {gaming_balance_sol:.4f} SOL, need {bet_amount} SOL."
+        })
 
     # Wrap creation in an atomic transaction to ensure only 1 game can ever be
-    # active at a time per user
+    # active at a time per user AND deduct gaming wallet balance
     try:
         with transaction.atomic():
             # Re-check for active games inside the transaction
             current_games = BlackJack.objects.filter(
-                finished=False, wallet=key
+                finished=False, wallet=gaming_wallet_address
             ).all()
 
             if len(current_games) > 0:
@@ -268,11 +259,39 @@ def create_blackjack(request):
                     "game_id": current_games[0].id
                 })
 
+            # CRITICAL: Deduct bet amount from gaming wallet BEFORE creating game
+            try:
+                from .wallet import SubwalletManager
+                bet_lamports = int(bet_amount * 1_000_000_000)  # Convert SOL to lamports
+                
+                # Transfer bet amount from gaming wallet to house wallet
+                success, result = SubwalletManager.transfer_from_subwallet(
+                    user_prof.subwallet,
+                    HouseWallet.get_instance().address,  # Send to house wallet
+                    bet_lamports
+                )
+                
+                if not success:
+                    log.error(f"Failed to deduct gaming wallet balance: {result}")
+                    return Response({
+                        "status": 400, 
+                        "error": f"Failed to process game bet: {result}"
+                    })
+                
+                log.info(f"✅ Deducted {bet_amount} SOL from gaming wallet for game")
+                
+            except Exception as e:
+                log.error(f"Error processing gaming wallet deduction: {e}")
+                return Response({
+                    "status": 500, 
+                    "error": "Failed to process gaming wallet transaction"
+                })
+
             #TODO: Remove this later in favor of a blockchain based approach
             seed = random.randint(0, 2**31 - 1)  # Generate a random seed for the game
 
             bj = BlackJack.objects.create(
-                wallet=key,
+                wallet=gaming_wallet_address,
                 bet=bet_amount,
                 seed=seed,
             )
@@ -280,7 +299,7 @@ def create_blackjack(request):
 
     except IntegrityError:
         current_games = BlackJack.objects.filter(
-                finished=False, wallet=key
+                finished=False, wallet=gaming_wallet_address
             ).all()[0]
         return Response({
             "status": 400, 
@@ -292,31 +311,36 @@ def create_blackjack(request):
 
 @ensure_csrf_cookie
 @api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
 def play_blackjack(request, game_id):
     """
-    Plays an action in an existing blackjack game.
+    Plays an action in an existing blackjack game using gaming wallet.
     if method is GET, it returns the current game state.
     if method is POST, it performs an action in the game.
     Actions must be one of:
     - hit: Take another card.
     - stand: End your turn.
     - double_down: Double your bet and take one more card.
-    requires:
-    - key: The public key of the user wallet.
     if POST, requires:
     - action: The action to perform in the game.
     """
+    # Get user profile and verify game ownership
+    user_prof, user, error_response = get_profile_from_token(request)
+    if error_response:
+        return error_response
+
     bj = BlackJack.objects.filter(id=game_id).first()
     if not bj:
         return Response({"status": 404, "error": "Game not found."})
+
+    # Verify that this game belongs to the user's gaming wallet
+    if not user_prof.subwallet or str(bj.wallet) != str(user_prof.subwallet.solana_address):
+        return Response({"status": 403, "error": "You are not allowed to play this game."})
 
     game = bj.game_state()
     action = None
 
     if request.method == "POST":
-        key = request.data.get("key")  # Checks for both GET and POST requests for privacy
-        if str(key) != str(bj.wallet):
-            return Response({"status": 403, "error": "You are not allowed to play this game."})
         if game.finished:
             return Response({"status": 400, "error": "Game is already finished."})
         action = request.data.get("action")  # TODO we need to send an "action" to the backend
@@ -330,14 +354,45 @@ def play_blackjack(request, game_id):
                     "status": 400, "error": "You can only double down on your first turn."
                 })
 
-            # Check user balance
+            # Check gaming wallet balance for double down
             try:
-                user_balance = Wallet(public_key=key).balance()
+                from .wallet import SubwalletManager
+                gaming_balance_lamports = SubwalletManager.get_balance(user_prof.subwallet)
+                gaming_balance_sol = gaming_balance_lamports / 1_000_000_000
             except Exception as e:
-                logging.error(f"Failed to retrieve user balance: {e}")
-                return Response({"status": 500, "error": "Failed to retrieve user balance."})
-            if user_balance < bj.bet * 2:
-                return Response({"status": 400, "error": "Insufficient balance."})
+                logging.error(f"Failed to retrieve gaming wallet balance: {e}")
+                return Response({"status": 500, "error": "Failed to retrieve gaming wallet balance."})
+            
+            if gaming_balance_sol < bj.bet * 2:
+                return Response({
+                    "status": 400, 
+                    "error": f"Insufficient gaming wallet balance for double down. Need {bj.bet * 2} SOL."
+                })
+
+            # Deduct additional bet amount for double down
+            try:
+                additional_bet_lamports = int(bj.bet * 1_000_000_000)  # Original bet amount in lamports
+                
+                success, result = SubwalletManager.transfer_from_subwallet(
+                    user_prof.subwallet,
+                    HouseWallet.get_instance().address,
+                    additional_bet_lamports
+                )
+                
+                if not success:
+                    return Response({
+                        "status": 400, 
+                        "error": f"Failed to process double down bet: {result}"
+                    })
+                
+                log.info(f"✅ Deducted additional {bj.bet} SOL for double down")
+                
+            except Exception as e:
+                log.error(f"Error processing double down deduction: {e}")
+                return Response({
+                    "status": 500, 
+                    "error": "Failed to process double down transaction"
+                })
 
             bj.bet *= 2  # Double the bet amount
             game.double_down()
@@ -355,6 +410,49 @@ def play_blackjack(request, game_id):
             return Response({"status": 400, "error": "Invalid action."})
 
     bj.set_state(game)  # update the saved state with the latest move
+
+    # CRITICAL: Process payouts when game finishes
+    if game.finished and not bj.finished:
+        bj.finished = True  # Mark database record as finished
+        bj.save()
+        
+        try:
+            from .wallet import SubwalletManager
+            
+            if game.won:
+                # Player won - calculate payout
+                is_blackjack = (len(game.player_hand) == 2 and 
+                              BlackJackGame.calculate_hand_value(game.player_hand) == 21)
+                
+                if is_blackjack:
+                    payout = bj.bet * 2.5  # Blackjack pays 3:2 (1.5x bet + original bet back)
+                    log.info(f"🎉 Blackjack! Payout: {payout} SOL")
+                else:
+                    payout = bj.bet * 2  # Regular win pays 2:1 (1x bet + original bet back)
+                    log.info(f"🎉 Player won! Payout: {payout} SOL")
+                
+                # Transfer payout from house wallet to gaming wallet
+                payout_lamports = int(payout * 1_000_000_000)
+                house_wallet = HouseWallet.get_instance()
+                
+                # Send payout to gaming wallet
+                success = house_wallet.send(
+                    None,  # No specific keypair needed for house wallet
+                    user_prof.subwallet.solana_address,
+                    payout_lamports
+                )
+                
+                if success:
+                    log.info(f"✅ Paid out {payout} SOL to gaming wallet")
+                else:
+                    log.error(f"❌ Failed to pay out {payout} SOL to gaming wallet")
+                    
+            else:
+                log.info(f"💰 House wins! Bet {bj.bet} SOL stays with house")
+                
+        except Exception as e:
+            log.error(f"Error processing game payout: {e}")
+            # Don't return error here - game state should still be returned
 
     log.info(f"Game ID: {bj.id} - Action: {action}")
     dealer_str = ", ".join(str(card) for card in game.dealer_hand)
