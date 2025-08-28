@@ -9,6 +9,7 @@ urlpatterns = [
     path('contract', views.contract_info),
     
     # Game endpoints
+    path('blackjack/active', views.get_active_blackjack),
     path('blackjack', views.create_blackjack),
     path('blackjack/<int:game_id>/', views.play_blackjack),
     

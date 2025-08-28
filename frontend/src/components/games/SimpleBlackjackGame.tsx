@@ -140,11 +140,65 @@ const SimpleBlackjackGame: React.FC = () => {
 
   // Refresh gaming wallet balance when user logs in (only once per session)
   useEffect(() => {
-    if (isLoggedIn && user?.id && (user.gaming_balance === undefined || user.gaming_balance === 0)) {
+    if (isLoggedIn && user?.id && (user?.gaming_balance === undefined || user?.gaming_balance === 0)) {
       console.log("Fetching gaming wallet balance for user", user.id);
       getGamingWalletBalance();
     }
   }, [isLoggedIn, user?.id, user?.gaming_balance]);
+
+  // Check for active games when component loads
+  useEffect(() => {
+    if (isLoggedIn && !gameID) {
+      checkForActiveGame();
+    }
+  }, [isLoggedIn]);
+
+  const checkForActiveGame = async () => {
+    try {
+      const response = await axios.get(api_base + '/blackjack/active', {
+        headers: {
+          'Authorization': `Token ${localStorage.getItem('auth_token')}`
+        }
+      });
+
+      if (response.data.active_game) {
+        const activeGame = response.data.active_game;
+        console.log('🔄 Found existing game on page load:', activeGame.game_id);
+        
+        setGameID(activeGame.game_id);
+        setBetAmount(activeGame.bet);
+        
+        // Load the existing game state
+        if (activeGame.state) {
+          const data = activeGame.state;
+          const player_hand_parsed = data.player_hand.map((card: string) => str_to_card(card));
+          const dealer_hand_parsed = data.dealer_hand.map((card: string) => str_to_card(card));
+          if (!data.finished) {
+            dealer_hand_parsed.push({
+              suit: 'spades',
+              rank: 'A',
+              value: 11,
+              faceUp: false
+            });
+          }
+          setGameStateBJ({
+            player_hand: player_hand_parsed,
+            dealer_hand: dealer_hand_parsed,
+            player_value: data.player_value,
+            dealer_value: data.dealer_value,
+            hits: data.hits,
+            doubledown: data.doubledown,
+            finished: data.finished,
+            won: data.won          
+          });
+        }
+      } else {
+        console.log('No active game found');
+      }
+    } catch (error) {
+      console.log("Error checking for active game:", error);
+    }
+  };
 
 
   useEffect(() => {
@@ -187,20 +241,52 @@ const SimpleBlackjackGame: React.FC = () => {
 
       if (response.data.error || response.status !== 200) {
         console.error("Error creating game:", response.data.error);
-        if (response.data.game_id) {
-          setGameID(response.data.game_id);
-          return;
-        }
         alert(response.data.error);
         return;
       }
       
       // Update contract balance after transaction
-      const newBalance = await solanaContract.getContractBalance();
-      setContractBalance(newBalance);
+      const newBalance = await solanaContract?.getContractBalance();
+      if (newBalance !== undefined) {
+        setContractBalance(newBalance);
+      }
       
       setGameID(response.data.game_id);
-      console.log('🎮 Game created successfully with contract integration');
+      
+      // Handle both new and resumed games
+      if (response.data.resumed) {
+        console.log('🔄 Resumed existing blackjack game:', response.data.game_id);
+        // Update game state immediately if game was resumed
+        if (response.data.state) {
+          const data = response.data.state;
+          const player_hand_parsed = data.player_hand.map((card: string) => str_to_card(card));
+          const dealer_hand_parsed = data.dealer_hand.map((card: string) => str_to_card(card));
+          // If game not finished, add face-down card to dealer
+          if (!data.finished) {
+            dealer_hand_parsed.push({
+              suit: 'spades',
+              rank: 'A',
+              value: 11,
+              faceUp: false
+            });
+          }
+          setGameStateBJ({
+            player_hand: player_hand_parsed,
+            dealer_hand: dealer_hand_parsed,
+            player_value: data.player_value,
+            dealer_value: data.dealer_value,
+            hits: data.hits,
+            doubledown: data.doubledown,
+            finished: data.finished,
+            won: data.won          
+          });
+          // Update bet amount to match the resumed game
+          setBetAmount(response.data.bet);
+        }
+      } else {
+        console.log('🎮 New blackjack game created:', response.data.game_id);
+        // For new games, the state will be loaded by the useEffect
+      }
       
     } catch (error) {
       console.error("Error creating game with contract:", error);

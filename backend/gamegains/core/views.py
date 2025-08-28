@@ -193,6 +193,59 @@ def contract_info(request):
 
 
 @ensure_csrf_cookie
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def get_active_blackjack(request):
+    """
+    Check if the user has an active blackjack game.
+    Returns game info and state if found, null if none.
+    """
+    # Get user profile and gaming wallet
+    user_prof, user, error_response = get_profile_from_token(request)
+    if error_response:
+        return error_response
+
+    if not user_prof.subwallet:
+        return Response({
+            "status": 200, 
+            "active_game": None,
+            "message": "No gaming wallet found"
+        })
+
+    gaming_wallet_address = user_prof.subwallet.solana_address
+
+    try:
+        # Find any active games for this user's gaming wallet
+        active_game = BlackJack.objects.filter(
+            finished=False, 
+            wallet=gaming_wallet_address
+        ).first()
+        
+        if active_game:
+            game_state = active_game.game_state()
+            return Response({
+                "status": 200,
+                "active_game": {
+                    "game_id": active_game.id,
+                    "bet": active_game.bet,
+                    "state": game_state.game_state_showing()
+                }
+            })
+        else:
+            return Response({
+                "status": 200,
+                "active_game": None
+            })
+            
+    except Exception as e:
+        log.error(f"Error checking for active games: {e}")
+        return Response({
+            "status": 500,
+            "error": "Failed to check for active games"
+        })
+
+
+@ensure_csrf_cookie
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def create_blackjack(request):
@@ -224,7 +277,7 @@ def create_blackjack(request):
 
     logger = logging.getLogger(__name__)
     logger.error("DEBUG: Creating blackjack game")
-    log.info("Creating blackjack game with gaming wallet", flush=True)
+    log.info("Creating blackjack game with gaming wallet")
 
     # Check gaming wallet balance
     try:
@@ -253,10 +306,15 @@ def create_blackjack(request):
             ).all()
 
             if len(current_games) > 0:
+                # Return the existing game instead of an error
+                existing_game = current_games[0]
+                game_state = existing_game.game_state()
                 return Response({
-                    "status": 400, 
-                    "error": "You already have an active game.", 
-                    "game_id": current_games[0].id
+                    "status": 200, 
+                    "game_id": existing_game.id,
+                    "resumed": True,
+                    "state": game_state.game_state_showing(),
+                    "bet": existing_game.bet
                 })
 
             # CRITICAL: Deduct bet amount from gaming wallet BEFORE creating game
@@ -267,7 +325,7 @@ def create_blackjack(request):
                 # Transfer bet amount from gaming wallet to house wallet
                 success, result = SubwalletManager.transfer_from_subwallet(
                     user_prof.subwallet,
-                    HouseWallet.get_instance().address,  # Send to house wallet
+                    str(HouseWallet.get_instance().public_key),  # Send to house wallet
                     bet_lamports
                 )
                 
@@ -298,16 +356,36 @@ def create_blackjack(request):
             bj.set_state(BlackJackGame(seed=bj.seed))  # Initialize the game state
 
     except IntegrityError:
-        current_games = BlackJack.objects.filter(
-                finished=False, wallet=gaming_wallet_address
-            ).all()[0]
-        return Response({
-            "status": 400, 
-            "error": "Game creation failed due to concurrent request.",
-            "game_id": current_games.id if current_games else None
-        })
+        # Handle race condition - return existing game if created by concurrent request
+        existing_game = BlackJack.objects.filter(
+            finished=False, wallet=gaming_wallet_address
+        ).first()
+        
+        if existing_game:
+            game_state = existing_game.game_state()
+            return Response({
+                "status": 200,
+                "game_id": existing_game.id,
+                "resumed": True,
+                "state": game_state.game_state_showing(),
+                "bet": existing_game.bet,
+                "message": "Concurrent game creation resolved"
+            })
+        else:
+            return Response({
+                "status": 500,
+                "error": "Game creation failed due to concurrent request."
+            })
 
-    return Response({"status": 200, "game_id": bj.id})
+    # Return the new game with its initial state
+    game_state = bj.game_state()
+    return Response({
+        "status": 200, 
+        "game_id": bj.id,
+        "resumed": False,
+        "state": game_state.game_state_showing(),
+        "bet": bj.bet
+    })
 
 @ensure_csrf_cookie
 @api_view(["GET", "POST"])
@@ -375,7 +453,7 @@ def play_blackjack(request, game_id):
                 
                 success, result = SubwalletManager.transfer_from_subwallet(
                     user_prof.subwallet,
-                    HouseWallet.get_instance().address,
+                    str(HouseWallet.get_instance().public_key),
                     additional_bet_lamports
                 )
                 
