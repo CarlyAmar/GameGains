@@ -85,6 +85,9 @@ const TransferToGamingWallet: React.FC<TransferToGamingWalletProps> = ({
       if (verified) {
         setSuccess(`Transfer verified! Fetching updated balance from network...`);
         
+        // Wait a moment for the Solana network to propagate the balance change
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        
         // Double-check by getting balance directly from network
         const networkBalance = await getGamingWalletBalanceFromNetwork();
         

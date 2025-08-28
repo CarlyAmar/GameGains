@@ -411,6 +411,35 @@ export const UnifiedAuthProvider: React.FC<{
         return () => clearInterval(intervalId);
     }, [authState.wallet?.publicKey]);  // Only depend on publicKey changes
 
+    // Refresh gaming wallet balance every 15 seconds
+    useEffect(() => {
+        if (!authState.isLoggedIn || !authState.user?.gaming_wallet) {
+            return;
+        }
+
+        const intervalId = setInterval(async () => {
+            try {
+                // Get balance directly from network
+                const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
+                const publicKey = new PublicKey(authState.user!.gaming_wallet!);
+                const balanceLamports = await connection.getBalance(publicKey);
+                const balanceSol = balanceLamports / 1_000_000_000;
+                
+                // Update user state with network balance
+                setAuthState(prev => ({
+                    ...prev,
+                    user: prev.user ? { ...prev.user, gaming_balance: balanceSol } : null
+                }));
+                
+                console.log('🔄 Auto-refreshed gaming wallet balance:', balanceSol, 'SOL');
+            } catch (error) {
+                console.error('❌ Auto-refresh gaming balance failed:', error);
+            }
+        }, 15000);
+
+        return () => clearInterval(intervalId);
+    }, [authState.isLoggedIn, authState.user?.gaming_wallet]);  // Refresh when user or gaming wallet changes
+
     // Setup axios interceptor for auth token
     useEffect(() => {
         const requestInterceptor = axios.interceptors.request.use(

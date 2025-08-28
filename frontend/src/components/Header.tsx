@@ -2,6 +2,7 @@ import React from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import WalletConnection from './enhanced/WalletConnection';
 import AuthButton from './auth/AuthButton';
+import GamingWalletBalance from './auth/GamingWalletBalance';
 import { ColorTokens } from '../styles/tokens';
 
 interface HeaderProps {
@@ -20,8 +21,11 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
         />
       </Link>
 
-      {/* Right: Authentication & Wallet */}
+      {/* Right: Gaming Balance & Authentication */}
       <div className="flex items-center space-x-4">
+        {/* Gaming Wallet Balance */}
+        <GamingWalletBalance />
+        
         {/* Unified Authentication */}
         <AuthButton />
         

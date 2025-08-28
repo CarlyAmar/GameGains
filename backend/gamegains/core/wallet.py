@@ -88,7 +88,7 @@ class Wallet:
         resp = self._client.get_balance(key)
         return resp.value
 
-    def send(self, sender: Union[str, None], reciever: Union[str, None], lamports: int) -> str:
+    def send(self, sender: Union[str, None], reciever: Union[str, None], lamports: int) -> bool:
         """
         Sends SOL from the sender to the recipient.
         Sender and recipient are mutually exclusive, you can only have one defined
@@ -101,12 +101,10 @@ class Wallet:
             raise ValueError("Either sender or recipient must be specified, but not both.")
         if not reciever:
             raise NotImplementedError("Only sending is currently supported.")
+        
+        # Set sender to wallet's public key if not specified
         if not sender:
             sender = self.public_key
-            reciever = base58.b58decode(reciever)
-        if not reciever:
-            reciever = self.public_key
-            sender = base58.b58decode(sender)
 
         sender_pub = Pubkey(sender) if not isinstance(sender, Pubkey) else sender
         reciever_pub = Pubkey(reciever) if not isinstance(reciever, Pubkey) else reciever
@@ -136,10 +134,10 @@ class Wallet:
             # Use send_raw_transaction for VersionedTransaction
             result = self._client.send_raw_transaction(bytes(transaction))
             print(f"Transaction sent: {result.value}")
+            return True
         except Exception as e:
             print(f"Error sending transaction: {e}")
-
-        return lamports
+            return False
 
     def verify_transaction(self, signature: str) -> bool:
         """

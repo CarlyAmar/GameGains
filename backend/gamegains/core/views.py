@@ -325,7 +325,7 @@ def create_blackjack(request):
                 # Transfer bet amount from gaming wallet to house wallet
                 success, result = SubwalletManager.transfer_from_subwallet(
                     user_prof.subwallet,
-                    str(HouseWallet.get_instance().public_key),  # Send to house wallet
+                    HouseWallet.get_instance().public_key,  # Send to house wallet
                     bet_lamports
                 )
                 
@@ -453,7 +453,7 @@ def play_blackjack(request, game_id):
                 
                 success, result = SubwalletManager.transfer_from_subwallet(
                     user_prof.subwallet,
-                    str(HouseWallet.get_instance().public_key),
+                    HouseWallet.get_instance().public_key,
                     additional_bet_lamports
                 )
                 
