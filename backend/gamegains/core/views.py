@@ -279,21 +279,38 @@ def create_blackjack(request):
     logger.error("DEBUG: Creating blackjack game")
     log.info("Creating blackjack game with gaming wallet")
 
-    # Check gaming wallet balance
+    # Get FRESH gaming wallet balance from network (not cached)
     try:
         from .wallet import SubwalletManager
-        gaming_balance_lamports = SubwalletManager.get_balance(user_prof.subwallet)
+        from solana.rpc.api import Client
+        from solders.pubkey import Pubkey
+        
+        # Get live balance directly from Solana network
+        connection = Client('https://api.devnet.solana.com')
+        gaming_wallet_pubkey = Pubkey.from_string(user_prof.subwallet.solana_address)
+        gaming_balance_lamports = connection.get_balance(gaming_wallet_pubkey).value
         gaming_balance_sol = gaming_balance_lamports / 1_000_000_000
         
-        log.info(f"Gaming wallet balance: {gaming_balance_sol} SOL")
+        log.info(f"Fresh gaming wallet balance from network: {gaming_balance_sol} SOL ({gaming_balance_lamports} lamports)")
+        
+        # Update cached balance while we're here
+        user_prof.subwallet.cached_balance = gaming_balance_sol
+        from django.utils import timezone
+        user_prof.subwallet.balance_updated_at = timezone.now()
+        user_prof.subwallet.save()
+        
     except Exception as e:
-        logging.error(f"Failed to retrieve gaming wallet balance: {e}")
+        logging.error(f"Failed to retrieve fresh gaming wallet balance: {e}")
         return Response({"status": 500, "error": "Failed to retrieve gaming wallet balance."})
     
-    if gaming_balance_sol < bet_amount:
+    # Account for transaction fees (approximately 0.000005 SOL = 5000 lamports)
+    transaction_fee_sol = 0.000010  # Conservative estimate for transaction fees
+    required_balance = bet_amount + transaction_fee_sol
+    
+    if gaming_balance_sol < required_balance:
         return Response({
             "status": 400, 
-            "error": f"Insufficient gaming wallet balance. You have {gaming_balance_sol:.4f} SOL, need {bet_amount} SOL."
+            "error": f"Insufficient gaming wallet balance. You have {gaming_balance_sol:.6f} SOL, need {required_balance:.6f} SOL (includes {transaction_fee_sol:.6f} SOL for fees)."
         })
 
     # Wrap creation in an atomic transaction to ensure only 1 game can ever be
@@ -317,29 +334,35 @@ def create_blackjack(request):
                     "bet": existing_game.bet
                 })
 
-            # CRITICAL: Deduct bet amount from gaming wallet BEFORE creating game
+            # CRITICAL: Deduct bet amount from gaming wallet and send to contract BEFORE creating game
             try:
                 from .wallet import SubwalletManager
                 bet_lamports = int(bet_amount * 1_000_000_000)  # Convert SOL to lamports
                 
-                # Transfer bet amount from gaming wallet to house wallet
-                success, result = SubwalletManager.transfer_from_subwallet(
+                log.info(f"🎮 DEBUG: About to transfer {bet_amount} SOL ({bet_lamports} lamports) to contract")
+                log.info(f"🎮 DEBUG: Gaming wallet: {user_prof.subwallet.solana_address}")
+                log.info(f"🎮 DEBUG: Contract address: {game_contract.PROGRAM_ID}")
+                
+                # Transfer bet amount from gaming wallet to game contract
+                success, result = SubwalletManager.transfer_from_subwallet_to_contract(
                     user_prof.subwallet,
-                    HouseWallet.get_instance().public_key,  # Send to house wallet
+                    game_contract,  # Send to game contract
                     bet_lamports
                 )
                 
+                log.info(f"🎮 DEBUG: Transfer result - Success: {success}, Result: {result}")
+                
                 if not success:
-                    log.error(f"Failed to deduct gaming wallet balance: {result}")
+                    log.error(f"Failed to transfer bet to contract: {result}")
                     return Response({
                         "status": 400, 
                         "error": f"Failed to process game bet: {result}"
                     })
                 
-                log.info(f"✅ Deducted {bet_amount} SOL from gaming wallet for game")
+                log.info(f"✅ Transferred {bet_amount} SOL from gaming wallet to contract for game")
                 
             except Exception as e:
-                log.error(f"Error processing gaming wallet deduction: {e}")
+                log.error(f"Error processing gaming wallet to contract transfer: {e}")
                 return Response({
                     "status": 500, 
                     "error": "Failed to process gaming wallet transaction"
@@ -432,28 +455,39 @@ def play_blackjack(request, game_id):
                     "status": 400, "error": "You can only double down on your first turn."
                 })
 
-            # Check gaming wallet balance for double down
+            # Check FRESH gaming wallet balance for double down
             try:
-                from .wallet import SubwalletManager
-                gaming_balance_lamports = SubwalletManager.get_balance(user_prof.subwallet)
+                from solana.rpc.api import Client
+                from solders.pubkey import Pubkey
+                
+                # Get live balance directly from Solana network  
+                connection = Client('https://api.devnet.solana.com')
+                gaming_wallet_pubkey = Pubkey.from_string(user_prof.subwallet.solana_address)
+                gaming_balance_lamports = connection.get_balance(gaming_wallet_pubkey).value
                 gaming_balance_sol = gaming_balance_lamports / 1_000_000_000
+                
+                log.info(f"Fresh gaming wallet balance for double down: {gaming_balance_sol} SOL")
             except Exception as e:
-                logging.error(f"Failed to retrieve gaming wallet balance: {e}")
+                logging.error(f"Failed to retrieve fresh gaming wallet balance: {e}")
                 return Response({"status": 500, "error": "Failed to retrieve gaming wallet balance."})
             
-            if gaming_balance_sol < bj.bet * 2:
+            # Account for transaction fees for double down
+            double_down_fee_sol = 0.000010
+            required_balance_double = bj.bet + double_down_fee_sol
+            
+            if gaming_balance_sol < required_balance_double:
                 return Response({
                     "status": 400, 
-                    "error": f"Insufficient gaming wallet balance for double down. Need {bj.bet * 2} SOL."
+                    "error": f"Insufficient gaming wallet balance for double down. Need {required_balance_double:.6f} SOL (includes {double_down_fee_sol:.6f} SOL for fees)."
                 })
 
-            # Deduct additional bet amount for double down
+            # Deduct additional bet amount for double down and send to contract
             try:
                 additional_bet_lamports = int(bj.bet * 1_000_000_000)  # Original bet amount in lamports
                 
-                success, result = SubwalletManager.transfer_from_subwallet(
+                success, result = SubwalletManager.transfer_from_subwallet_to_contract(
                     user_prof.subwallet,
-                    HouseWallet.get_instance().public_key,
+                    game_contract,
                     additional_bet_lamports
                 )
                 
@@ -463,10 +497,10 @@ def play_blackjack(request, game_id):
                         "error": f"Failed to process double down bet: {result}"
                     })
                 
-                log.info(f"✅ Deducted additional {bj.bet} SOL for double down")
+                log.info(f"✅ Transferred additional {bj.bet} SOL to contract for double down")
                 
             except Exception as e:
-                log.error(f"Error processing double down deduction: {e}")
+                log.error(f"Error processing double down transfer to contract: {e}")
                 return Response({
                     "status": 500, 
                     "error": "Failed to process double down transaction"
@@ -489,10 +523,14 @@ def play_blackjack(request, game_id):
 
     bj.set_state(game)  # update the saved state with the latest move
 
-    # CRITICAL: Process payouts when game finishes
-    if game.finished and not bj.finished:
-        bj.finished = True  # Mark database record as finished
-        bj.save()
+    # CRITICAL: Process payouts when game finishes (using separate payout tracking)
+    log.info(f"🔍 DEBUG: Checking payout conditions - game.finished: {game.finished}, bj.payout_processed: {bj.payout_processed}")
+    
+    # Check if game finished and we haven't processed payout yet
+    needs_payout = game.finished and not bj.payout_processed
+    
+    if needs_payout:
+        log.info(f"🔍 DEBUG: Game finished and needs payout processing. Player won: {game.won}")
         
         try:
             from .wallet import SubwalletManager
@@ -504,26 +542,29 @@ def play_blackjack(request, game_id):
                 
                 if is_blackjack:
                     payout = bj.bet * 2.5  # Blackjack pays 3:2 (1.5x bet + original bet back)
-                    log.info(f"🎉 Blackjack! Payout: {payout} SOL")
+                    log.info(f"🎉 Blackjack! Original bet: {bj.bet} SOL, Payout: {payout} SOL, Net win: {payout - bj.bet} SOL")
                 else:
                     payout = bj.bet * 2  # Regular win pays 2:1 (1x bet + original bet back)
-                    log.info(f"🎉 Player won! Payout: {payout} SOL")
+                    log.info(f"🎉 Player won! Original bet: {bj.bet} SOL, Payout: {payout} SOL, Net win: {payout - bj.bet} SOL")
                 
-                # Transfer payout from house wallet to gaming wallet
+                # Transfer payout from contract to gaming wallet
                 payout_lamports = int(payout * 1_000_000_000)
-                house_wallet = HouseWallet.get_instance()
                 
-                # Send payout to gaming wallet
-                success = house_wallet.send(
-                    None,  # No specific keypair needed for house wallet
-                    user_prof.subwallet.solana_address,
-                    payout_lamports
-                )
-                
-                if success:
-                    log.info(f"✅ Paid out {payout} SOL to gaming wallet")
-                else:
-                    log.error(f"❌ Failed to pay out {payout} SOL to gaming wallet")
+                try:
+                    # Send payout from contract to gaming wallet using the game contract
+                    success = game_contract.transfer_from_contract(
+                        user_prof.subwallet.solana_address,  # Send to gaming wallet
+                        payout_lamports
+                    )
+                    
+                    if success:
+                        log.info(f"✅ Paid out {payout} SOL from contract to gaming wallet")
+                    else:
+                        log.error(f"❌ Failed to pay out {payout} SOL from contract to gaming wallet")
+                        
+                except Exception as payout_error:
+                    log.error(f"❌ Contract payout transaction failed: {payout_error}")
+                    success = False
                     
             else:
                 log.info(f"💰 House wins! Bet {bj.bet} SOL stays with house")
@@ -531,12 +572,17 @@ def play_blackjack(request, game_id):
         except Exception as e:
             log.error(f"Error processing game payout: {e}")
             # Don't return error here - game state should still be returned
+        
+        # Mark payout as processed
+        bj.payout_processed = True
+        bj.save()
+        log.info(f"🔍 DEBUG: Marked payout as processed for game {bj.id}")
 
     log.info(f"Game ID: {bj.id} - Action: {action}")
     dealer_str = ", ".join(str(card) for card in game.dealer_hand)
     player_str = ", ".join(str(card) for card in game.player_hand)
-    log.info("Dealer hand: ", dealer_str)
-    log.info("Player hand: ", player_str)
+    log.info("Dealer hand: " + dealer_str)
+    log.info("Player hand: " + player_str)
 
     return Response({
         "status": 200, "game_id": bj.id, 

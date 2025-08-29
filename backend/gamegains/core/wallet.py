@@ -109,6 +109,9 @@ class Wallet:
         sender_pub = Pubkey(sender) if not isinstance(sender, Pubkey) else sender
         reciever_pub = Pubkey(reciever) if not isinstance(reciever, Pubkey) else reciever
 
+        logging.info(f"🔗 DEBUG: Creating transaction - From: {sender_pub}, To: {reciever_pub}, Amount: {lamports}")
+        print(f"🔗 DEBUG: Creating transaction - From: {sender_pub}, To: {reciever_pub}, Amount: {lamports}")
+
         # Get recent blockhash
         recent_blockhash = self._client.get_latest_blockhash().value.blockhash
 
@@ -133,10 +136,12 @@ class Wallet:
         try:
             # Use send_raw_transaction for VersionedTransaction
             result = self._client.send_raw_transaction(bytes(transaction))
-            print(f"Transaction sent: {result.value}")
+            print(f"🔗 Transaction sent successfully: {result.value}")
+            logging.info(f"🔗 Transaction sent successfully: {result.value}")
             return True
         except Exception as e:
-            print(f"Error sending transaction: {e}")
+            print(f"❌ Error sending transaction: {e}")
+            logging.error(f"❌ Error sending transaction: {e}")
             return False
 
     def verify_transaction(self, signature: str) -> bool:
@@ -295,6 +300,61 @@ class SolanaGameContract:
             logging.error(f"Error getting contract balance: {e}")
             return 0
 
+    def transfer_to_contract(self, sender_address: str, amount_lamports: int) -> bool:
+        """
+        Transfer SOL from a sender to the game contract.
+        Used when placing bets.
+        
+        :param sender_address: Address sending the funds (gaming wallet)
+        :param amount_lamports: Amount to send in lamports
+        :return: True if successful, False otherwise
+        """
+        try:
+            # Create a wallet instance for the sender to perform the transfer
+            sender_wallet = Wallet(public_key=sender_address)
+            
+            # Transfer from sender to contract
+            success = sender_wallet.send(None, str(self.PROGRAM_ID), amount_lamports)
+            
+            if success:
+                logging.info(f"✅ Transferred {amount_lamports} lamports to contract from {sender_address}")
+            else:
+                logging.error(f"❌ Failed to transfer {amount_lamports} lamports to contract from {sender_address}")
+            
+            return success
+            
+        except Exception as e:
+            logging.error(f"Error transferring to contract: {e}")
+            return False
+
+    def transfer_from_contract(self, recipient_address: str, amount_lamports: int) -> bool:
+        """
+        Transfer SOL from the game contract to a recipient.
+        Used when paying out winnings.
+        
+        NOTE: For now, this uses the house wallet to send funds on behalf of the contract.
+        In a full implementation, this would interact with the smart contract directly.
+        
+        :param recipient_address: Address receiving the funds (gaming wallet)
+        :param amount_lamports: Amount to send in lamports
+        :return: True if successful, False otherwise
+        """
+        try:
+            # For now, use the house wallet to pay out winnings
+            # In a full smart contract implementation, this would call a contract method
+            success = self.wallet.send(None, recipient_address, amount_lamports)
+            
+            if success:
+                logging.info(f"✅ Paid out {amount_lamports} lamports from contract (via house wallet) to {recipient_address}")
+            else:
+                logging.error(f"❌ Failed to pay out {amount_lamports} lamports from contract to {recipient_address}")
+            
+            return success
+            
+        except Exception as e:
+            logging.error(f"Error transferring from contract: {e}")
+            return False
+
 
 # Gaming wallet (Subwallet) management utilities
 import os
@@ -397,6 +457,38 @@ class SubwalletManager:
             return True, result
         except Exception as e:
             logging.error(f"Transfer failed from subwallet {subwallet.id}: {e}")
+            return False, str(e)
+
+    @staticmethod
+    def transfer_from_subwallet_to_contract(subwallet, game_contract, amount_lamports):
+        """Transfer SOL from gaming wallet to game contract"""
+        logging.info(f"🔧 DEBUG: transfer_from_subwallet_to_contract called")
+        logging.info(f"🔧 DEBUG: subwallet id: {subwallet.id}, address: {subwallet.solana_address}")
+        logging.info(f"🔧 DEBUG: contract address: {game_contract.PROGRAM_ID}")
+        logging.info(f"🔧 DEBUG: amount: {amount_lamports} lamports")
+        
+        wallet = SubwalletManager.get_wallet_for_subwallet(subwallet)
+        if not wallet:
+            logging.error(f"🔧 DEBUG: Failed to get wallet for subwallet {subwallet.id}")
+            return False, "Failed to access gaming wallet"
+        
+        logging.info(f"🔧 DEBUG: Got wallet for subwallet, about to call wallet.send()")
+        
+        try:
+            # Transfer to the contract address
+            result = wallet.send(None, game_contract.PROGRAM_ID, amount_lamports)
+            
+            logging.info(f"🔧 DEBUG: wallet.send() returned: {result}")
+            
+            # Update last transaction time
+            from django.utils import timezone
+            subwallet.last_transaction = timezone.now()
+            subwallet.save()
+            
+            logging.info(f"✅ Transferred {amount_lamports} lamports from subwallet {subwallet.id} to contract")
+            return True, result
+        except Exception as e:
+            logging.error(f"Transfer to contract failed from subwallet {subwallet.id}: {e}")
             return False, str(e)
 
 

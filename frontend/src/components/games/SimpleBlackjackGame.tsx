@@ -288,6 +288,11 @@ const SimpleBlackjackGame: React.FC = () => {
         // For new games, the state will be loaded by the useEffect
       }
       
+      // Refresh gaming wallet balance after successful game creation
+      if (isLoggedIn) {
+        getGamingWalletBalance();
+      }
+      
     } catch (error) {
       console.error("Error creating game with contract:", error);
       alert("Failed to create game. Please try again.");

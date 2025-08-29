@@ -179,6 +179,7 @@ class BlackJack(GameCommonFields):
     # These fields aren't needed for game state, but are useful for indexing matches
     won = models.BooleanField(default=False)
     finished = models.BooleanField(default=False)
+    payout_processed = models.BooleanField(default=False)  # Track if payout has been processed
 
     def __str__(self):
         return f"BlackJack Game {self.id} - {self.hits}"
