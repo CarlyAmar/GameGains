@@ -430,6 +430,26 @@ class SubwalletManager:
             return None
     
     @staticmethod
+    def get_keypair(subwallet):
+        """Get Keypair for signing transactions"""
+        try:
+            # Decrypt the private key
+            private_key_str = decrypt_private_key(subwallet.solana_private_key)
+            
+            # Convert JSON array string back to bytes
+            import json
+            private_key_bytes = bytes(json.loads(private_key_str))
+            
+            # Create keypair from bytes
+            from solders.keypair import Keypair
+            keypair = Keypair.from_bytes(private_key_bytes)
+            
+            return keypair
+        except Exception as e:
+            logging.error(f"Failed to get keypair for subwallet {subwallet.id}: {e}")
+            return None
+    
+    @staticmethod
     def get_balance(subwallet):
         """Get current balance for a gaming wallet"""
         try:

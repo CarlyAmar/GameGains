@@ -176,6 +176,10 @@ class BlackJack(GameCommonFields):
     hits = models.IntegerField(default=0)  # Number of hits taken by the player
     doubledown = models.BooleanField(default=False)
 
+    # Smart contract integration fields
+    contract_game_id = models.CharField(max_length=128, null=True, blank=True)  # Contract game session ID
+    contract_tx = models.CharField(max_length=128, null=True, blank=True)  # Contract creation transaction
+
     # These fields aren't needed for game state, but are useful for indexing matches
     won = models.BooleanField(default=False)
     finished = models.BooleanField(default=False)

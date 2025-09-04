@@ -17,6 +17,13 @@ services:
         volumes:
             - ./backend/:/gamegains/backend
             - ~/.config/solana:/root/.config/solana
+            # Mount server keypair directory (create with generate_server_keypair.py)
+            - ./keys:/app/keys:ro
+        env_file:
+            # Load server environment variables from generated keypair
+            - ./keys/server.env
+        environment:
+            - GAMEGAINS_TREASURY_WALLET=9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM
 
     contracts:
         build:

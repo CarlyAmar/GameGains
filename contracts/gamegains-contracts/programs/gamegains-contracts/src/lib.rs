@@ -1,6 +1,8 @@
 use anchor_lang::prelude::*;
 use anchor_lang::system_program;
 use anchor_lang::solana_program::ed25519_program;
+use anchor_lang::solana_program::program::invoke;
+use anchor_lang::solana_program::system_instruction::transfer;
 use anchor_lang::solana_program::sysvar::instructions::{self, load_current_index_checked, load_instruction_at_checked};
 
 declare_id!("3ecQXNfxCfy4uCWA86XTD2hW4A2E4vmr17iT6pMNG2c1");
@@ -213,6 +215,65 @@ pub mod gamegains_contracts {
         
         Ok(())
     }
+
+    /// Double down on an active blackjack game
+    pub fn double_down(
+        ctx: Context<DoubleDown>,
+        game_id: String,
+    ) -> Result<()> {
+        // Validation checks
+        require!(
+            ctx.accounts.game_session.status == GameStatus::Active,
+            GameError::GameNotActive
+        );
+        require!(
+            ctx.accounts.game_session.player == ctx.accounts.player.key(),
+            GameError::UnauthorizedPlayer
+        );
+        require!(
+            ctx.accounts.game_session.game_type == GameType::Blackjack,
+            GameError::InvalidGameType
+        );
+        
+        // Security: Check bet doesn't exceed limits after doubling
+        let additional_bet_amount = ctx.accounts.game_session.bet_amount;
+        let new_total_bet = ctx.accounts.game_session.bet_amount
+            .checked_mul(2)
+            .ok_or(GameError::BetOverflow)?;
+            
+        require!(new_total_bet <= MAX_BET, GameError::BetTooLarge);
+        
+        // Transfer additional bet amount from player
+        invoke(
+            &transfer(
+                &ctx.accounts.player.key(),
+                &ctx.accounts.game_session.key(),
+                additional_bet_amount,
+            ),
+            &[
+                ctx.accounts.player.to_account_info(),
+                ctx.accounts.game_session.to_account_info(),
+                ctx.accounts.system_program.to_account_info(),
+            ],
+        )?;
+        
+        // Update game session with doubled bet
+        ctx.accounts.game_session.bet_amount = new_total_bet;
+        
+        // Emit event for tracking
+        emit!(DoubleDownEvent {
+            game_id: game_id.clone(),
+            player: ctx.accounts.player.key(),
+            original_bet: additional_bet_amount,
+            new_total_bet,
+            timestamp: Clock::get()?.unix_timestamp,
+        });
+        
+        msg!("Double down successful for game: {} | New bet: {} lamports", 
+             game_id, new_total_bet);
+        
+        Ok(())
+    }
 }
 
 // Helper function for ed25519 signature verification
@@ -400,6 +461,29 @@ pub struct ResolveGame<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[derive(Accounts)]
+#[instruction(game_id: String)]
+pub struct DoubleDown<'info> {
+    #[account(mut)]
+    pub player: Signer<'info>,
+    
+    /// CHECK: The game state PDA
+    #[account(
+        seeds = [b"game_state"],
+        bump,
+    )]
+    pub game_state: Account<'info, GameState>,
+    
+    #[account(
+        mut,
+        seeds = [b"game_session", game_id.as_bytes()],
+        bump,
+    )]
+    pub game_session: Account<'info, GameSession>,
+    
+    pub system_program: Program<'info, System>,
+}
+
 // Error handling
 #[error_code]
 pub enum GameError {
@@ -450,4 +534,23 @@ pub enum GameError {
     
     #[msg("Invalid public key")]
     InvalidPublicKey,
+    
+    #[msg("Unauthorized player")]
+    UnauthorizedPlayer,
+    
+    #[msg("Invalid game type for this operation")]
+    InvalidGameType,
+    
+    #[msg("Bet amount overflow")]
+    BetOverflow,
+}
+
+// Events
+#[event]
+pub struct DoubleDownEvent {
+    pub game_id: String,
+    pub player: Pubkey,
+    pub original_bet: u64,
+    pub new_total_bet: u64,
+    pub timestamp: i64,
 }

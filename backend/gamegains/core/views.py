@@ -17,6 +17,10 @@ import random
 from django.contrib.auth.hashers import make_password
 import secrets
 import string
+import time
+import uuid
+import hashlib
+from solders.pubkey import Pubkey
 
 from .models import UserProfile
 from django.contrib.auth.models import User
@@ -334,47 +338,65 @@ def create_blackjack(request):
                     "bet": existing_game.bet
                 })
 
-            # CRITICAL: Deduct bet amount from gaming wallet and send to contract BEFORE creating game
+            # CRITICAL: Create game session on smart contract BEFORE creating database record
             try:
+                from .solana_contract import get_contract
                 from .wallet import SubwalletManager
-                bet_lamports = int(bet_amount * 1_000_000_000)  # Convert SOL to lamports
                 
-                log.info(f"🎮 DEBUG: About to transfer {bet_amount} SOL ({bet_lamports} lamports) to contract")
-                log.info(f"🎮 DEBUG: Gaming wallet: {user_prof.subwallet.solana_address}")
-                log.info(f"🎮 DEBUG: Contract address: {game_contract.PROGRAM_ID}")
+                # Get player's gaming wallet keypair for signing
+                gaming_wallet_keypair = SubwalletManager.get_keypair(user_prof.subwallet)
+                gaming_wallet_pubkey = Pubkey.from_string(user_prof.subwallet.solana_address)
                 
-                # Transfer bet amount from gaming wallet to game contract
-                success, result = SubwalletManager.transfer_from_subwallet_to_contract(
-                    user_prof.subwallet,
-                    game_contract,  # Send to game contract
-                    bet_lamports
+                # Generate unique game ID
+                import uuid
+                game_id = f"blackjack_{int(time.time())}_{uuid.uuid4().hex[:8]}"
+                
+                log.info(f"🎮 Creating smart contract game session")
+                log.info(f"🎮 Game ID: {game_id}")
+                log.info(f"🎮 Player: {gaming_wallet_pubkey}")
+                log.info(f"🎮 Bet: {bet_amount} SOL")
+                
+                # Create game on smart contract
+                contract = get_contract()
+                success, error, game_data = contract.create_game(
+                    player_pubkey=gaming_wallet_pubkey,
+                    player_keypair=gaming_wallet_keypair,
+                    game_id=game_id,
+                    bet_amount_sol=bet_amount,
+                    game_type="Blackjack",
+                    max_payout_multiplier=250  # 2.5x for blackjack
                 )
                 
-                log.info(f"🎮 DEBUG: Transfer result - Success: {success}, Result: {result}")
-                
                 if not success:
-                    log.error(f"Failed to transfer bet to contract: {result}")
+                    log.error(f"Failed to create contract game: {error}")
                     return Response({
                         "status": 400, 
-                        "error": f"Failed to process game bet: {result}"
+                        "error": f"Failed to create game on blockchain: {error}"
                     })
                 
-                log.info(f"✅ Transferred {bet_amount} SOL from gaming wallet to contract for game")
+                log.info(f"✅ Created smart contract game session: {game_id}")
+                log.info(f"✅ Transaction: {game_data.get('transaction', 'N/A')}")
+                
+                # Store contract game data for later use
+                contract_game_id = game_id
+                contract_tx = game_data.get('transaction')
                 
             except Exception as e:
-                log.error(f"Error processing gaming wallet to contract transfer: {e}")
+                log.error(f"Error creating smart contract game: {e}")
                 return Response({
                     "status": 500, 
-                    "error": "Failed to process gaming wallet transaction"
+                    "error": f"Failed to create blockchain game: {str(e)}"
                 })
 
-            #TODO: Remove this later in favor of a blockchain based approach
-            seed = random.randint(0, 2**31 - 1)  # Generate a random seed for the game
+            # Use deterministic seed from contract game ID for reproducible game state
+            seed = int(hashlib.sha256(contract_game_id.encode()).hexdigest()[:8], 16) % (2**31 - 1)
 
             bj = BlackJack.objects.create(
                 wallet=gaming_wallet_address,
                 bet=bet_amount,
                 seed=seed,
+                contract_game_id=contract_game_id,
+                contract_tx=contract_tx
             )
             bj.set_state(BlackJackGame(seed=bj.seed))  # Initialize the game state
 
@@ -533,47 +555,59 @@ def play_blackjack(request, game_id):
         log.info(f"🔍 DEBUG: Game finished and needs payout processing. Player won: {game.won}")
         
         try:
-            from .wallet import SubwalletManager
+            # Resolve game on smart contract
+            from .solana_contract import get_contract
             
+            # Calculate payout multiplier based on game result
             if game.won:
-                # Player won - calculate payout
                 is_blackjack = (len(game.player_hand) == 2 and 
                               BlackJackGame.calculate_hand_value(game.player_hand) == 21)
                 
                 if is_blackjack:
-                    payout = bj.bet * 2.5  # Blackjack pays 3:2 (1.5x bet + original bet back)
-                    log.info(f"🎉 Blackjack! Original bet: {bj.bet} SOL, Payout: {payout} SOL, Net win: {payout - bj.bet} SOL")
+                    payout_multiplier = 250  # 2.5x for blackjack
+                    log.info(f"🎉 Blackjack! Using 2.5x payout multiplier")
                 else:
-                    payout = bj.bet * 2  # Regular win pays 2:1 (1x bet + original bet back)
-                    log.info(f"🎉 Player won! Original bet: {bj.bet} SOL, Payout: {payout} SOL, Net win: {payout - bj.bet} SOL")
-                
-                # Transfer payout from contract to gaming wallet
-                payout_lamports = int(payout * 1_000_000_000)
-                
-                try:
-                    # Send payout from contract to gaming wallet using the game contract
-                    success = game_contract.transfer_from_contract(
-                        user_prof.subwallet.solana_address,  # Send to gaming wallet
-                        payout_lamports
-                    )
-                    
-                    if success:
-                        log.info(f"✅ Paid out {payout} SOL from contract to gaming wallet")
-                    else:
-                        log.error(f"❌ Failed to pay out {payout} SOL from contract to gaming wallet")
-                        
-                except Exception as payout_error:
-                    log.error(f"❌ Contract payout transaction failed: {payout_error}")
-                    success = False
-                    
+                    payout_multiplier = 200  # 2.0x for regular win
+                    log.info(f"🎉 Player won! Using 2.0x payout multiplier")
             else:
-                log.info(f"💰 House wins! Bet {bj.bet} SOL stays with house")
+                payout_multiplier = 0  # Player lost
+                log.info(f"💰 House wins! Player lost")
+            
+            # Get player pubkey for contract resolution
+            player_pubkey = Pubkey.from_string(user_prof.subwallet.solana_address)
+            
+            log.info(f"🎮 Resolving contract game: {bj.contract_game_id}")
+            log.info(f"🎮 Player won: {game.won}")
+            log.info(f"🎮 Payout multiplier: {payout_multiplier}")
+            
+            # Resolve game on smart contract with server authentication
+            contract = get_contract()
+            success, error, resolution_data = contract.resolve_game(
+                game_id=bj.contract_game_id,
+                player_pubkey=player_pubkey,
+                player_won=game.won,
+                payout_multiplier=payout_multiplier
+            )
+            
+            if success:
+                resolution_tx = resolution_data.get('transaction')
+                log.info(f"✅ Game resolved on contract: {bj.contract_game_id}")
+                log.info(f"✅ Resolution transaction: {resolution_tx}")
+                
+                # Calculate expected payout for logging
+                if game.won:
+                    expected_payout = float(bj.bet) * (payout_multiplier / 100.0)
+                    log.info(f"✅ Expected payout: {expected_payout} SOL")
+                
+            else:
+                log.error(f"❌ Failed to resolve contract game: {error}")
+                # Don't fail the request - game state should still be updated
                 
         except Exception as e:
-            log.error(f"Error processing game payout: {e}")
+            log.error(f"Error resolving contract game: {e}")
             # Don't return error here - game state should still be returned
         
-        # Mark payout as processed
+        # Mark payout as processed (whether successful or not)
         bj.payout_processed = True
         bj.save()
         log.info(f"🔍 DEBUG: Marked payout as processed for game {bj.id}")
