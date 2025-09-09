@@ -213,7 +213,7 @@ class GameGainsAnchorClient:
         # Derive PDAs
         game_state_pda = self._derive_game_state_pda()
         game_session_pda = self._derive_game_session_pda(game_id)
-        system_program = Pubkey.from_string("11111111111111111111111111111112")
+        system_program = Pubkey.from_string("11111111111111111111111111111111")
         
         return [
             AccountMeta(player, is_signer=True, is_writable=True),
@@ -232,7 +232,7 @@ class GameGainsAnchorClient:
         # Derive PDAs
         game_state_pda = self._derive_game_state_pda()
         game_session_pda = self._derive_game_session_pda(game_id)
-        system_program = Pubkey.from_string("11111111111111111111111111111112")
+        system_program = Pubkey.from_string("11111111111111111111111111111111")
         
         return [
             AccountMeta(game_state_pda, is_signer=False, is_writable=True),
@@ -255,6 +255,88 @@ class GameGainsAnchorClient:
         pda, _ = Pubkey.find_program_address(seeds, self.program_id)
         return pda
     
+    def initialize_instruction(
+        self,
+        authority: Pubkey,
+        treasury: Pubkey
+    ) -> Instruction:
+        """
+        Create an initialize instruction with proper Anchor serialization.
+        
+        Args:
+            authority: Authority public key (signer)
+            treasury: Treasury public key for payouts
+        
+        Returns:
+            Properly formatted Anchor instruction
+        """
+        # Get discriminator
+        discriminator = self._discriminators['initialize']
+        
+        # Serialize treasury pubkey (32 bytes)
+        instruction_data = discriminator + bytes(treasury)
+        
+        # Build account metas from IDL
+        accounts = self._build_initialize_accounts(authority)
+        
+        return Instruction(
+            program_id=self.program_id,
+            accounts=accounts,
+            data=instruction_data
+        )
+    
+    def _build_initialize_accounts(self, authority: Pubkey) -> List[AccountMeta]:
+        """Build account metas for initialize instruction"""
+        # Derive PDAs
+        game_state_pda = self._derive_game_state_pda()
+        system_program = Pubkey.from_string("11111111111111111111111111111111")
+        
+        return [
+            AccountMeta(authority, is_signer=True, is_writable=True),
+            AccountMeta(game_state_pda, is_signer=False, is_writable=True),
+            AccountMeta(system_program, is_signer=False, is_writable=False)
+        ]
+
+    def register_server_instruction(
+        self,
+        authority: Pubkey,
+        server_pubkey: Pubkey
+    ) -> Instruction:
+        """
+        Create a register_server instruction with proper Anchor serialization.
+        
+        Args:
+            authority: Authority public key (signer)
+            server_pubkey: Server public key to register
+        
+        Returns:
+            Properly formatted Anchor instruction
+        """
+        # Get discriminator
+        discriminator = self._discriminators['register_server']
+        
+        # Serialize server pubkey (32 bytes)
+        instruction_data = discriminator + bytes(server_pubkey)
+        
+        # Build account metas
+        accounts = self._build_register_server_accounts(authority)
+        
+        return Instruction(
+            program_id=self.program_id,
+            accounts=accounts,
+            data=instruction_data
+        )
+    
+    def _build_register_server_accounts(self, authority: Pubkey) -> List[AccountMeta]:
+        """Build account metas for register_server instruction"""
+        # Derive PDAs
+        game_state_pda = self._derive_game_state_pda()
+        
+        return [
+            AccountMeta(authority, is_signer=True, is_writable=True),
+            AccountMeta(game_state_pda, is_signer=False, is_writable=True)
+        ]
+
     def get_discriminator(self, instruction_name: str) -> bytes:
         """Get discriminator for an instruction"""
         return self._discriminators.get(instruction_name, b"")

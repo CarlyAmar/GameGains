@@ -58,6 +58,15 @@ RUN mkdir -p /solana
 # RUN solana config set --url devnet
 COPY . . 
 WORKDIR /gamegains/contracts/gamegains-contracts
-RUN anchor build
+# Clear Solana cache and rebuild platform tools if needed
+RUN rm -rf /root/.cache/solana/
+
+# Build with retry mechanism for flaky platform tools
+RUN anchor build || (rm -rf /root/.cache/solana/ && anchor build)
+
+# Copy and make startup script executable
+COPY startup.sh /gamegains/contracts/startup.sh
+RUN chmod +x /gamegains/contracts/startup.sh
+
 # Default command
-CMD ["anchor", "deploy"]
+CMD ["/gamegains/contracts/startup.sh"]

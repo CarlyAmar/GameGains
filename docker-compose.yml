@@ -19,11 +19,16 @@ services:
             - ~/.config/solana:/root/.config/solana
             # Mount server keypair directory (create with generate_server_keypair.py)
             - ./keys:/app/keys:ro
+            # Share contract readiness signal with contracts service
+            - contract-ready:/tmp
         env_file:
             # Load server environment variables from generated keypair
             - ./keys/server.env
         environment:
             - GAMEGAINS_TREASURY_WALLET=9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM
+        depends_on:
+            - contracts
+        command: ["/gamegains/backend/wait-for-contract.sh"]
 
     contracts:
         build:
@@ -32,5 +37,14 @@ services:
         volumes:
             - ./contracts:/gamegains/contracts
             - ~/.config/solana:/root/.config/solana
-        command: ["bash", "-c", "tail -f /dev/null"]
+            # Share contract readiness signal with backend service
+            - contract-ready:/tmp
+        ports:
+            - "8899:8899"
+            - "8900:8900"
+            - "9900:9900"
+        command: ["/gamegains/contracts/startup.sh"]
         working_dir: /gamegains/contracts
+
+volumes:
+  contract-ready:

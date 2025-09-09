@@ -99,6 +99,11 @@ class ServerAuth:
         verify_key_bytes = self.signing_key.verify_key.encode()
         return Pubkey(verify_key_bytes)
     
+    @property  
+    def public_key_bytes(self) -> bytes:
+        """Get public key as raw bytes (32 bytes)"""
+        return bytes(self.signing_key.verify_key.encode())
+    
     def _load_private_key(self, key_path: str) -> SigningKey:
         """Load private key from file."""
         if not os.path.exists(key_path):

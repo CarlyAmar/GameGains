@@ -105,6 +105,90 @@
       ]
     },
     {
+      "name": "double_down",
+      "docs": [
+        "Double down on an active blackjack game"
+      ],
+      "discriminator": [
+        224,
+        14,
+        59,
+        137,
+        102,
+        107,
+        222,
+        109
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "game_state",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  101,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "game_session",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  101,
+                  95,
+                  115,
+                  101,
+                  115,
+                  115,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "game_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "game_id",
+          "type": "string"
+        }
+      ]
+    },
+    {
       "name": "initialize",
       "discriminator": [
         175,
@@ -402,6 +486,21 @@
       ]
     }
   ],
+  "events": [
+    {
+      "name": "DoubleDownEvent",
+      "discriminator": [
+        59,
+        124,
+        38,
+        115,
+        189,
+        236,
+        159,
+        42
+      ]
+    }
+  ],
   "errors": [
     {
       "code": 6000,
@@ -482,9 +581,52 @@
       "code": 6015,
       "name": "InvalidPublicKey",
       "msg": "Invalid public key"
+    },
+    {
+      "code": 6016,
+      "name": "UnauthorizedPlayer",
+      "msg": "Unauthorized player"
+    },
+    {
+      "code": 6017,
+      "name": "InvalidGameType",
+      "msg": "Invalid game type for this operation"
+    },
+    {
+      "code": 6018,
+      "name": "BetOverflow",
+      "msg": "Bet amount overflow"
     }
   ],
   "types": [
+    {
+      "name": "DoubleDownEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "game_id",
+            "type": "string"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "original_bet",
+            "type": "u64"
+          },
+          {
+            "name": "new_total_bet",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
     {
       "name": "GameSession",
       "type": {

@@ -21,6 +21,8 @@ import time
 import uuid
 import hashlib
 from solders.pubkey import Pubkey
+from solana.rpc.api import Client
+from .solana_contract import get_contract
 
 from .models import UserProfile
 from django.contrib.auth.models import User
@@ -286,7 +288,6 @@ def create_blackjack(request):
     # Get FRESH gaming wallet balance from network (not cached)
     try:
         from .wallet import SubwalletManager
-        from solana.rpc.api import Client
         from solders.pubkey import Pubkey
         
         # Get live balance directly from Solana network
@@ -340,7 +341,6 @@ def create_blackjack(request):
 
             # CRITICAL: Create game session on smart contract BEFORE creating database record
             try:
-                from .solana_contract import get_contract
                 from .wallet import SubwalletManager
                 
                 # Get player's gaming wallet keypair for signing
@@ -479,9 +479,6 @@ def play_blackjack(request, game_id):
 
             # Check FRESH gaming wallet balance for double down
             try:
-                from solana.rpc.api import Client
-                from solders.pubkey import Pubkey
-                
                 # Get live balance directly from Solana network  
                 connection = Client('https://api.devnet.solana.com')
                 gaming_wallet_pubkey = Pubkey.from_string(user_prof.subwallet.solana_address)
@@ -550,13 +547,15 @@ def play_blackjack(request, game_id):
     
     # Check if game finished and we haven't processed payout yet
     needs_payout = game.finished and not bj.payout_processed
+    processed = False
+    error = None
     
     if needs_payout:
         log.info(f"🔍 DEBUG: Game finished and needs payout processing. Player won: {game.won}")
         
         try:
             # Resolve game on smart contract
-            from .solana_contract import get_contract
+            from solders.pubkey import Pubkey
             
             # Calculate payout multiplier based on game result
             if game.won:
@@ -593,7 +592,7 @@ def play_blackjack(request, game_id):
                 resolution_tx = resolution_data.get('transaction')
                 log.info(f"✅ Game resolved on contract: {bj.contract_game_id}")
                 log.info(f"✅ Resolution transaction: {resolution_tx}")
-                
+                processed = True
                 # Calculate expected payout for logging
                 if game.won:
                     expected_payout = float(bj.bet) * (payout_multiplier / 100.0)
@@ -604,13 +603,23 @@ def play_blackjack(request, game_id):
                 # Don't fail the request - game state should still be updated
                 
         except Exception as e:
-            log.error(f"Error resolving contract game: {e}")
+            error = str(e)
+            log.error(f"Error resolving contract game: {error}")
             # Don't return error here - game state should still be returned
         
-        # Mark payout as processed (whether successful or not)
-        bj.payout_processed = True
+        # Mark payout as processed based on result
+        if processed:
+            bj.payout_processed = True
+            log.info(f"✅ DEBUG: Marked payout as successfully processed for game {bj.id}")
+        elif error and ("already resolved" in error.lower() or "game not found" in error.lower()):
+            # Game was already resolved or invalid - don't retry
+            bj.payout_processed = True  
+            log.warning(f"⚠️ DEBUG: Marked payout as processed due to permanent error for game {bj.id}: {error}")
+        else:
+            # Transient error - will retry on next request
+            log.error(f"🔄 DEBUG: Payout will retry for game {bj.id} due to transient error: {error}")
+        
         bj.save()
-        log.info(f"🔍 DEBUG: Marked payout as processed for game {bj.id}")
 
     log.info(f"Game ID: {bj.id} - Action: {action}")
     dealer_str = ", ".join(str(card) for card in game.dealer_hand)
