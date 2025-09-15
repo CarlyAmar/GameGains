@@ -479,54 +479,67 @@ def play_blackjack(request, game_id):
 
             # Check FRESH gaming wallet balance for double down
             try:
-                # Get live balance directly from Solana network  
+                # Get live balance directly from Solana network
                 connection = Client('https://api.devnet.solana.com')
                 gaming_wallet_pubkey = Pubkey.from_string(user_prof.subwallet.solana_address)
                 gaming_balance_lamports = connection.get_balance(gaming_wallet_pubkey).value
                 gaming_balance_sol = gaming_balance_lamports / 1_000_000_000
-                
+
                 log.info(f"Fresh gaming wallet balance for double down: {gaming_balance_sol} SOL")
             except Exception as e:
                 logging.error(f"Failed to retrieve fresh gaming wallet balance: {e}")
                 return Response({"status": 500, "error": "Failed to retrieve gaming wallet balance."})
-            
+
             # Account for transaction fees for double down
             double_down_fee_sol = 0.000010
             required_balance_double = bj.bet + double_down_fee_sol
-            
+
             if gaming_balance_sol < required_balance_double:
                 return Response({
-                    "status": 400, 
+                    "status": 400,
                     "error": f"Insufficient gaming wallet balance for double down. Need {required_balance_double:.6f} SOL (includes {double_down_fee_sol:.6f} SOL for fees)."
                 })
 
-            # Deduct additional bet amount for double down and send to contract
+            # Execute double down on smart contract
             try:
-                additional_bet_lamports = int(bj.bet * 1_000_000_000)  # Original bet amount in lamports
-                
-                success, result = SubwalletManager.transfer_from_subwallet_to_contract(
-                    user_prof.subwallet,
-                    game_contract,
-                    additional_bet_lamports
+                from .wallet import SubwalletManager
+
+                # Get player's gaming wallet keypair for signing
+                gaming_wallet_keypair = SubwalletManager.get_keypair(user_prof.subwallet)
+                gaming_wallet_pubkey = Pubkey.from_string(user_prof.subwallet.solana_address)
+
+                log.info(f"🎮 Executing double down on smart contract")
+                log.info(f"🎮 Game ID: {bj.contract_game_id}")
+                log.info(f"🎮 Player: {gaming_wallet_pubkey}")
+
+                # Execute double down on smart contract (this handles the additional bet transfer)
+                contract = get_contract()
+                success, error, double_down_data = contract.double_down(
+                    player_pubkey=gaming_wallet_pubkey,
+                    player_keypair=gaming_wallet_keypair,
+                    game_id=bj.contract_game_id
                 )
-                
+
                 if not success:
+                    log.error(f"Failed to execute double down on contract: {error}")
                     return Response({
-                        "status": 400, 
-                        "error": f"Failed to process double down bet: {result}"
+                        "status": 400,
+                        "error": f"Failed to execute double down on blockchain: {error}"
                     })
-                
-                log.info(f"✅ Transferred additional {bj.bet} SOL to contract for double down")
-                
+
+                log.info(f"✅ Double down executed on smart contract: {bj.contract_game_id}")
+                log.info(f"✅ Transaction: {double_down_data.get('transaction', 'N/A')}")
+
             except Exception as e:
-                log.error(f"Error processing double down transfer to contract: {e}")
+                log.error(f"Error executing double down on smart contract: {e}")
                 return Response({
-                    "status": 500, 
-                    "error": "Failed to process double down transaction"
+                    "status": 500,
+                    "error": f"Failed to process double down: {str(e)}"
                 })
 
-            bj.bet *= 2  # Double the bet amount
-            game.double_down()
+            # Update local game state - the smart contract has already doubled the bet
+            bj.bet *= 2  # Double the bet amount locally to match contract
+            game.double_down()  # Process double down in game logic (hit once, then stand)
         elif action == "hit":
             if BlackJackGame.calculate_hand_value(game.player_hand) >= 21:
                 return Response({

@@ -337,6 +337,51 @@ class GameGainsAnchorClient:
             AccountMeta(game_state_pda, is_signer=False, is_writable=True)
         ]
 
+    def double_down_instruction(
+        self,
+        player: Pubkey,
+        game_id: str
+    ) -> Instruction:
+        """
+        Create a double_down instruction with proper Anchor serialization.
+
+        Args:
+            player: Player's public key (signer)
+            game_id: Game identifier
+
+        Returns:
+            Properly formatted Anchor instruction
+        """
+        # Get discriminator
+        discriminator = self._discriminators['double_down']
+
+        # Serialize game_id string
+        game_id_bytes = game_id.encode('utf-8')
+        instruction_data = discriminator + struct.pack('<I', len(game_id_bytes)) + game_id_bytes
+
+        # Build account metas
+        accounts = self._build_double_down_accounts(player, game_id)
+
+        return Instruction(
+            program_id=self.program_id,
+            accounts=accounts,
+            data=instruction_data
+        )
+
+    def _build_double_down_accounts(self, player: Pubkey, game_id: str) -> List[AccountMeta]:
+        """Build account metas for double_down instruction"""
+        # Derive PDAs
+        game_state_pda = self._derive_game_state_pda()
+        game_session_pda = self._derive_game_session_pda(game_id)
+        system_program = Pubkey.from_string("11111111111111111111111111111111")
+
+        return [
+            AccountMeta(player, is_signer=True, is_writable=True),
+            AccountMeta(game_state_pda, is_signer=False, is_writable=False),
+            AccountMeta(game_session_pda, is_signer=False, is_writable=True),
+            AccountMeta(system_program, is_signer=False, is_writable=False)
+        ]
+
     def get_discriminator(self, instruction_name: str) -> bytes:
         """Get discriminator for an instruction"""
         return self._discriminators.get(instruction_name, b"")

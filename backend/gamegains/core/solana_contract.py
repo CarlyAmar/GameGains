@@ -59,6 +59,8 @@ class SolanaGameContract:
         logger.info(f"🎮 Solana contract initialized")
         logger.info(f"🎮 Program ID: {self.PROGRAM_ID}")
         logger.info(f"🎮 Server pubkey: {self.server_auth.public_key}")
+        logger.info(f"🎮 Treasury pubkey: {self.treasury_pubkey}")
+        logger.info(f"🎮 Consolidated account: {self.server_keypair.pubkey() == self.treasury_pubkey}")
         logger.info(f"🎮 Game state PDA: {self.game_state_pda}")
     
     def _create_server_keypair(self) -> Keypair:
@@ -634,6 +636,73 @@ class SolanaGameContract:
         except Exception as e:
             logger.error(f"❌ Failed to fund game session: {e}")
             return False, str(e)
+
+    def double_down(
+        self,
+        player_pubkey: Pubkey,
+        player_keypair: Keypair,
+        game_id: str
+    ) -> Tuple[bool, Optional[str], Optional[Dict]]:
+        """
+        Execute double down on the smart contract.
+
+        Args:
+            player_pubkey: Player's public key
+            player_keypair: Player's keypair for signing
+            game_id: Game identifier
+
+        Returns:
+            (success: bool, error: Optional[str], double_down_data: Optional[Dict])
+        """
+        try:
+            logger.info(f"🎮 Executing double down on contract: {game_id}")
+            logger.info(f"🎮 Player: {player_pubkey}")
+
+            # Build double_down instruction using Anchor client
+            anchor_client = get_anchor_client()
+            double_down_ix = anchor_client.double_down_instruction(
+                player=player_pubkey,
+                game_id=game_id
+            )
+
+            # Get recent blockhash
+            recent_blockhash = self.connection.get_latest_blockhash().value.blockhash
+
+            # Create transaction
+            message = Message.new_with_blockhash(
+                [double_down_ix],
+                player_pubkey,
+                recent_blockhash
+            )
+
+            transaction = Transaction.new_unsigned(message)
+
+            # Sign transaction
+            transaction.sign([player_keypair], recent_blockhash)
+
+            result = self.connection.send_transaction(
+                transaction,
+                opts=TxOpts(skip_preflight=False, preflight_commitment="confirmed")
+            )
+
+            if result.value:
+                # Wait for confirmation
+                self.connection.confirm_transaction(result.value)
+
+                logger.info(f"✅ Double down executed on contract: {game_id}")
+                logger.info(f"✅ Transaction: {result.value}")
+
+                return True, None, {
+                    "game_id": game_id,
+                    "transaction": str(result.value),
+                    "player": str(player_pubkey)
+                }
+            else:
+                return False, "Double down transaction failed", None
+
+        except Exception as e:
+            logger.error(f"❌ Failed to execute double down on contract: {e}")
+            return False, str(e), None
 
     def get_contract_balance(self) -> float:
         """Get the contract's SOL balance"""

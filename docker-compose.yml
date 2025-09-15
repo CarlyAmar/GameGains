@@ -25,7 +25,7 @@ services:
             # Load server environment variables from generated keypair
             - ./keys/server.env
         environment:
-            - GAMEGAINS_TREASURY_WALLET=9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM
+            - GAMEGAINS_TREASURY_WALLET=EeSDkFN4G8Rjn1vdg8JvJj7ybNvUW47amSt6uJgPZfrr
         depends_on:
             - contracts
         command: ["/gamegains/backend/wait-for-contract.sh"]
