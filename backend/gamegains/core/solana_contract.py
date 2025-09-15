@@ -127,6 +127,15 @@ class SolanaGameContract:
             logger.info(f"🎮 Player: {player_pubkey}")
             logger.info(f"🎮 Bet: {bet_amount_sol} SOL ({bet_lamports} lamports)")
             logger.info(f"🎮 Game session PDA: {game_session_pda}")
+
+            # Proactively ensure player and treasury accounts exist (for faster resolution later)
+            logger.info(f"🔧 Proactively ensuring accounts exist for faster payouts...")
+            player_account_success, _ = self.ensure_account_exists(player_pubkey)
+            treasury_account_success, _ = self.ensure_account_exists(self.treasury_pubkey)
+            if player_account_success:
+                logger.info(f"✅ Player account ready for payouts")
+            if treasury_account_success:
+                logger.info(f"✅ Treasury account ready")
             
             # Build create_game instruction using Anchor client
             anchor_client = get_anchor_client()
@@ -166,6 +175,23 @@ class SolanaGameContract:
                 logger.info(f"✅ Game created on contract: {game_id}")
                 logger.info(f"✅ Transaction: {result.value}")
                 
+                # Server pre-funds game session for maximum payout
+                logger.info(f"💰 Pre-funding game session for maximum payout...")
+                max_payout_lamports = (bet_lamports * max_payout_multiplier) // 100
+                additional_funding_needed = max(0, max_payout_lamports - bet_lamports)  # Fund difference above player's bet
+                
+                if additional_funding_needed > 0:
+                    success, error = self._fund_game_session_for_payout(game_session_pda, additional_funding_needed)
+                    if not success:
+                        logger.error(f"❌ Failed to pre-fund game session: {error}")
+                        return False, f"Game created but pre-funding failed: {error}", None
+                    
+                    # Verify final balance
+                    final_balance = self.connection.get_balance(game_session_pda).value
+                    logger.info(f"✅ Game session pre-funded. Final balance: {final_balance} lamports ({final_balance/1_000_000_000:.4f} SOL)")
+                else:
+                    logger.info(f"✅ No additional pre-funding needed")
+                
                 return True, None, {
                     "game_id": game_id,
                     "transaction": str(result.value),
@@ -186,6 +212,7 @@ class SolanaGameContract:
         player_pubkey: Pubkey,
         player_won: bool,
         payout_multiplier: int = 200,  # 2.0x for regular win, 250 for blackjack
+        bet_amount_sol: float = None,  # Original bet amount in SOL
     ) -> Tuple[bool, Optional[str], Optional[Dict]]:
         """
         Resolve a game session on the smart contract with server authentication.
@@ -200,19 +227,16 @@ class SolanaGameContract:
             (success: bool, error: Optional[str], resolution_data: Optional[Dict])
         """
         try:
-            # Ensure player account exists before resolving
-            logger.info(f"🔍 Checking if player account exists: {player_pubkey}")
-            account_success, account_error = self.ensure_account_exists(player_pubkey)
-            if not account_success:
-                logger.error(f"❌ Failed to ensure player account exists: {account_error}")
-                return False, f"Failed to create player account: {account_error}", None
-                
-            # Ensure treasury account exists as well
-            logger.info(f"🔍 Checking if treasury account exists: {self.treasury_pubkey}")
-            treasury_success, treasury_error = self.ensure_account_exists(self.treasury_pubkey)
-            if not treasury_success:
-                logger.error(f"❌ Failed to ensure treasury account exists: {treasury_error}")
-                return False, f"Failed to create treasury account: {treasury_error}", None
+            # Quick account existence check (no creation during resolution for speed)
+            try:
+                player_account = self.connection.get_account_info(player_pubkey)
+                treasury_account = self.connection.get_account_info(self.treasury_pubkey)
+                if player_account.value is None:
+                    logger.warning(f"⚠️ Player account {player_pubkey} doesn't exist - will try resolution anyway")
+                if treasury_account.value is None:
+                    logger.warning(f"⚠️ Treasury account {self.treasury_pubkey} doesn't exist - will try resolution anyway")
+            except Exception as check_error:
+                logger.warning(f"⚠️ Account existence check failed: {check_error} - proceeding with resolution")
             
             # Generate server signature
             signature_bytes, nonce, timestamp = self.server_auth.create_resolve_game_signature(
@@ -233,10 +257,10 @@ class SolanaGameContract:
                 session_balance = self.connection.get_balance(game_session_pda).value
                 logger.info(f"💰 Game session balance: {session_balance} lamports ({session_balance/1_000_000_000:.4f} SOL)")
                 
-                if player_won:
-                    # Calculate expected payout (bet * multiplier / 100)
-                    bet_amount = 100_000_000  # 0.1 SOL bet
-                    expected_payout = (bet_amount * payout_multiplier) // 100
+                if player_won and bet_amount_sol is not None:
+                    # Calculate expected payout (bet * multiplier / 100) using actual bet amount
+                    actual_bet_lamports = int(bet_amount_sol * 1_000_000_000)  # Convert actual bet to lamports
+                    expected_payout = (actual_bet_lamports * payout_multiplier) // 100
                     logger.info(f"💰 Expected payout: {expected_payout} lamports ({expected_payout/1_000_000_000:.4f} SOL)")
                     
                     if session_balance < expected_payout:
@@ -481,22 +505,38 @@ class SolanaGameContract:
         
         The smart contract expects an ed25519 verification instruction to precede
         the resolve_game instruction to validate the server signature.
-        """
         
-        # Build ed25519 instruction data
-        # Format: num_signatures (u8) + signature_offset (u16) + signature_instruction_index (u16) +
-        #         public_key_offset (u16) + public_key_instruction_index (u16) + message_data_offset (u16) +
-        #         message_data_size (u16) + message_instruction_index (u16) + signature + pubkey + message
+        Format based on official Solana source:
+        1. num_signatures (u8)
+        2. padding byte (u8) - IMPORTANT: This was missing!
+        3. Ed25519SignatureOffsets struct (14 bytes):
+           - signature_offset (u16)
+           - signature_instruction_index (u16) 
+           - public_key_offset (u16)
+           - public_key_instruction_index (u16)
+           - message_data_offset (u16)
+           - message_data_size (u16)
+           - message_instruction_index (u16)
+        4. Public key (32 bytes)
+        5. Signature (64 bytes)
+        6. Message data
+        """
         
         instruction_data = bytearray()
         
-        # Number of signatures to verify (1)
+        # 1. Number of signatures to verify (1)
         instruction_data.extend([1])
+        
+        # 2. Padding byte (CRITICAL: This was missing!)
+        instruction_data.extend([0])
+        
+        # Now we have 2 bytes used, so data starts at offset 16 (2 + 14 = 16)
+        # 3. Ed25519SignatureOffsets struct (14 bytes) - ORDER MATTERS!
         
         # Signature offset (starts at byte 16)
         instruction_data.extend([16, 0])  # u16 little endian
         
-        # Signature instruction index (0 = this instruction)  
+        # Signature instruction index (0 = this instruction)
         instruction_data.extend([0, 0])  # u16 little endian
         
         # Public key offset (starts after signature: 16 + 64 = 80)
@@ -508,20 +548,20 @@ class SolanaGameContract:
         # Message data offset (starts after pubkey: 80 + 32 = 112)
         instruction_data.extend([112, 0])  # u16 little endian
         
-        # Message data size 
+        # Message data size
         message_len = len(message)
         instruction_data.extend([message_len & 0xFF, (message_len >> 8) & 0xFF])  # u16 little endian
         
         # Message instruction index (0 = this instruction)
         instruction_data.extend([0, 0])  # u16 little endian
         
-        # Add signature (64 bytes)
+        # 4. Add signature (64 bytes) at offset 16
         instruction_data.extend(signature)
         
-        # Add public key (32 bytes)  
+        # 5. Add public key (32 bytes) at offset 80  
         instruction_data.extend(pubkey)
         
-        # Add message
+        # 6. Add message at offset 112
         instruction_data.extend(message)
         
         # Create instruction
@@ -532,6 +572,68 @@ class SolanaGameContract:
             accounts=[],  # Ed25519 program doesn't need accounts
             data=bytes(instruction_data)
         )
+
+    def _fund_game_session_for_payout(self, game_session_pda: Pubkey, funding_amount: int) -> Tuple[bool, Optional[str]]:
+        """
+        Server pre-funds a game session with additional SOL to cover maximum payout.
+        
+        Args:
+            game_session_pda: The game session PDA to fund
+            funding_amount: Amount in lamports to fund
+            
+        Returns:
+            (success: bool, error: Optional[str])
+        """
+        try:
+            logger.info(f"💸 Server funding game session with {funding_amount} lamports ({funding_amount/1_000_000_000:.4f} SOL)")
+            
+            # Check server balance
+            server_balance = self.connection.get_balance(self.server_keypair.pubkey()).value
+            required_balance = funding_amount + 5_000_000  # Add buffer for transaction fees
+            
+            if server_balance < required_balance:
+                return False, f"Server insufficient balance: have {server_balance}, need {required_balance}"
+            
+            # Create transfer instruction from server to game session
+            from solders.system_program import transfer, TransferParams
+            from solders.message import Message
+            from solders.transaction import Transaction
+            from solana.rpc.types import TxOpts
+            
+            transfer_ix = transfer(
+                TransferParams(
+                    from_pubkey=self.server_keypair.pubkey(),
+                    to_pubkey=game_session_pda,
+                    lamports=funding_amount
+                )
+            )
+            
+            # Build and send transaction
+            recent_blockhash = self.connection.get_latest_blockhash().value.blockhash
+            message = Message.new_with_blockhash(
+                [transfer_ix], 
+                self.server_keypair.pubkey(), 
+                recent_blockhash
+            )
+            transaction = Transaction.new_unsigned(message)
+            transaction.sign([self.server_keypair], recent_blockhash)
+            
+            result = self.connection.send_transaction(
+                transaction,
+                opts=TxOpts(skip_preflight=False, preflight_commitment="confirmed")
+            )
+            
+            if result.value:
+                self.connection.confirm_transaction(result.value)
+                logger.info(f"✅ Game session funded successfully")
+                logger.info(f"✅ Funding transaction: {result.value}")
+                return True, None
+            else:
+                return False, "Funding transaction failed"
+                
+        except Exception as e:
+            logger.error(f"❌ Failed to fund game session: {e}")
+            return False, str(e)
 
     def get_contract_balance(self) -> float:
         """Get the contract's SOL balance"""

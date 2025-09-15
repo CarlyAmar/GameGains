@@ -585,7 +585,8 @@ def play_blackjack(request, game_id):
                 game_id=bj.contract_game_id,
                 player_pubkey=player_pubkey,
                 player_won=game.won,
-                payout_multiplier=payout_multiplier
+                payout_multiplier=payout_multiplier,
+                bet_amount_sol=float(bj.bet)  # Pass the actual bet amount
             )
             
             if success:
@@ -607,19 +608,31 @@ def play_blackjack(request, game_id):
             log.error(f"Error resolving contract game: {error}")
             # Don't return error here - game state should still be returned
         
-        # Mark payout as processed based on result
+        # Mark payout as processed based on result - be more conservative
         if processed:
             bj.payout_processed = True
             log.info(f"✅ DEBUG: Marked payout as successfully processed for game {bj.id}")
-        elif error and ("already resolved" in error.lower() or "game not found" in error.lower()):
-            # Game was already resolved or invalid - don't retry
-            bj.payout_processed = True  
-            log.warning(f"⚠️ DEBUG: Marked payout as processed due to permanent error for game {bj.id}: {error}")
+            bj.save()
+        elif error:
+            # Check for permanent errors that shouldn't be retried
+            permanent_errors = [
+                "already resolved", "game not found", "game not active",
+                "unauthorized", "invalid signature", "signature expired"
+            ]
+            is_permanent = any(perm_err in error.lower() for perm_err in permanent_errors)
+
+            if is_permanent:
+                bj.payout_processed = True
+                log.warning(f"⚠️ DEBUG: Marked payout as processed due to permanent error for game {bj.id}: {error}")
+                bj.save()
+            else:
+                # Transient error - will retry on next request (don't save payout_processed=True)
+                log.error(f"🔄 DEBUG: Payout will retry for game {bj.id} due to transient error: {error}")
+                # Don't save payout_processed yet - allow retries for transient errors
         else:
-            # Transient error - will retry on next request
-            log.error(f"🔄 DEBUG: Payout will retry for game {bj.id} due to transient error: {error}")
-        
-        bj.save()
+            # No error but not processed - this shouldn't happen, log and retry
+            log.warning(f"⚠️ DEBUG: Unexpected state - no error but not processed for game {bj.id}")
+            # Don't mark as processed - allow retry
 
     log.info(f"Game ID: {bj.id} - Action: {action}")
     dealer_str = ", ".join(str(card) for card in game.dealer_hand)
