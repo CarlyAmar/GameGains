@@ -24,5 +24,6 @@ urlpatterns = [
     # Gaming wallet endpoints
     path('auth/gaming-wallet/balance/', views.gaming_wallet_balance),
     path('auth/gaming-wallet/verify-transfer/', views.verify_transfer_to_gaming_wallet),
+    path('auth/gaming-wallet/cash-out/', views.cash_out_from_gaming_wallet),
     path('auth/gaming-wallet/info/', views.gaming_wallet_info),
 ]

@@ -1,16 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, LogIn, LogOut, Wallet, Link as LinkIcon, ChevronDown } from 'lucide-react';
+import { User, LogIn, LogOut, Wallet, Link as LinkIcon, ChevronDown, ArrowRightLeft, ArrowDownLeft } from 'lucide-react';
 import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import { ColorTokens } from '../../styles/tokens';
 import Button from '../ui/Button';
 import LoginForm from './LoginForm';
 import WalletAuthButton from './WalletAuthButton';
+import TransferToGamingWallet from '../TransferToGamingWallet';
+import CashOutFromGamingWallet from '../CashOutFromGamingWallet';
 
 const AuthButton: React.FC = () => {
   const { isLoggedIn, user, logout, isFullyAuthenticated, wallet } = useUnifiedAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [showAutoLinkNotification, setShowAutoLinkNotification] = useState(false);
+  const [showAddFunds, setShowAddFunds] = useState(false);
+  const [showCashOut, setShowCashOut] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown when clicking outside
@@ -41,6 +45,10 @@ const AuthButton: React.FC = () => {
 
   const handleSwitchMode = () => {
     setAuthMode(authMode === 'login' ? 'register' : 'login');
+  };
+
+  const handleCashOut = () => {
+    setShowCashOut(true);
   };
 
   // If user is logged in, show user profile dropdown
@@ -76,11 +84,11 @@ const AuthButton: React.FC = () => {
 
         {isOpen && (
           <div className={`
-            absolute right-0 mt-2 w-80 
-            bg-[#1a1a1a] rounded-lg shadow-lg 
+            absolute right-0 mt-2 w-96
+            bg-[#1a1a1a] rounded-lg shadow-lg
             border border-[${ColorTokens.overlayLight}] z-50
           `}>
-            <div className="p-4 space-y-3">
+            <div className="p-4 space-y-4">
               {/* User Info */}
               <div className="text-center border-b border-[#333] pb-3">
                 <div className={`text-lg font-medium text-[${ColorTokens.textPrimary}]`}>
@@ -101,6 +109,82 @@ const AuthButton: React.FC = () => {
                 </div>
               )}
 
+              {/* Wallet Balances Widget */}
+              {user?.gaming_wallet && (
+                <div className="space-y-3">
+                  <h4 className={`text-sm font-medium text-[${ColorTokens.textPrimary}] border-b border-[#333] pb-2`}>
+                    Wallet Balances
+                  </h4>
+
+                  {/* Balance Display */}
+                  <div className="grid grid-cols-2 gap-3">
+                    {/* Gaming Wallet */}
+                    <div className={`
+                      bg-[${ColorTokens.bgTertiary}] rounded-lg p-3
+                      border border-[${ColorTokens.overlayLight}]
+                    `}>
+                      <div className="flex items-center space-x-2 mb-2">
+                        <Wallet className={`w-4 h-4 text-[${ColorTokens.accentPrimary}]`} />
+                        <span className={`text-xs font-medium text-[${ColorTokens.textSecondary}]`}>
+                          Gaming Wallet
+                        </span>
+                      </div>
+                      <div className={`text-lg font-bold text-[${ColorTokens.accentPrimary}]`}>
+                        {user.gaming_balance?.toFixed(4) || '0.0000'} SOL
+                      </div>
+                    </div>
+
+                    {/* Personal Wallet - Always show but disabled state when not connected */}
+                    <div className={`
+                      bg-[${ColorTokens.bgTertiary}] rounded-lg p-3
+                      border border-[${ColorTokens.overlayLight}]
+                      ${!wallet?.connected ? 'opacity-50' : ''}
+                    `}>
+                      <div className="flex items-center space-x-2 mb-2">
+                        <Wallet className={`w-4 h-4 ${wallet?.connected ? 'text-green-400' : 'text-gray-500'}`} />
+                        <span className={`text-xs font-medium text-[${ColorTokens.textSecondary}]`}>
+                          Personal Wallet
+                        </span>
+                      </div>
+                      <div className={`text-lg font-bold ${wallet?.connected ? 'text-green-400' : 'text-gray-500'}`}>
+                        {wallet?.connected ? (wallet?.balance?.toFixed(4) || '0.0000') : '---.----'} SOL
+                      </div>
+                      {!wallet?.connected && (
+                        <div className="text-xs text-gray-500 mt-1">
+                          Not connected
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex gap-2">
+                    <Button
+                      variant="primary"
+                      size="small"
+                      icon={<ArrowRightLeft className="w-4 h-4" />}
+                      onClick={() => setShowAddFunds(true)}
+                      className="flex-1"
+                      disabled={!wallet?.connected}
+                      title={!wallet?.connected ? "Connect wallet to add funds" : "Transfer SOL to gaming wallet"}
+                    >
+                      Add Funds
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      icon={<ArrowDownLeft className="w-4 h-4" />}
+                      onClick={handleCashOut}
+                      className="flex-1"
+                      disabled={!user.gaming_balance || user.gaming_balance <= 0}
+                      title={(!user.gaming_balance || user.gaming_balance <= 0) ? "No balance to cash out" : "Withdraw SOL from gaming wallet"}
+                    >
+                      Cash Out
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               {/* Wallet Linking Section */}
               <div className="space-y-2">
                 {isFullyAuthenticated ? (
@@ -111,8 +195,8 @@ const AuthButton: React.FC = () => {
                     ✅ Wallet & Account Linked
                   </div>
                 ) : (
-                  <WalletAuthButton 
-                    mode="link" 
+                  <WalletAuthButton
+                    mode="link"
                     onSuccess={() => setIsOpen(false)}
                   />
                 )}
@@ -130,6 +214,30 @@ const AuthButton: React.FC = () => {
               </Button>
             </div>
           </div>
+        )}
+
+        {/* Add Funds Modal */}
+        {showAddFunds && (
+          <TransferToGamingWallet
+            isModal={true}
+            onClose={() => setShowAddFunds(false)}
+            onSuccess={() => {
+              setShowAddFunds(false);
+              // Optionally show success message or refresh balances
+            }}
+          />
+        )}
+
+        {/* Cash Out Modal */}
+        {showCashOut && (
+          <CashOutFromGamingWallet
+            isModal={true}
+            onClose={() => setShowCashOut(false)}
+            onSuccess={() => {
+              setShowCashOut(false);
+              // Optionally show success message or refresh balances
+            }}
+          />
         )}
       </div>
     );

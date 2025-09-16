@@ -106,31 +106,67 @@ class Wallet:
         if not sender:
             sender = self.public_key
 
-        sender_pub = Pubkey(sender) if not isinstance(sender, Pubkey) else sender
-        reciever_pub = Pubkey(reciever) if not isinstance(reciever, Pubkey) else reciever
+        logging.info(f"🔗 DEBUG: Converting addresses - sender: {sender} (type: {type(sender)}), receiver: {reciever} (type: {type(reciever)})")
+
+        try:
+            sender_pub = Pubkey.from_string(sender) if not isinstance(sender, Pubkey) else sender
+            logging.info(f"🔗 DEBUG: Sender pubkey created: {sender_pub}")
+        except Exception as e:
+            logging.error(f"🔗 ERROR: Failed to create sender pubkey: {e}")
+            raise
+
+        try:
+            reciever_pub = Pubkey.from_string(reciever) if not isinstance(reciever, Pubkey) else reciever
+            logging.info(f"🔗 DEBUG: Receiver pubkey created: {reciever_pub}")
+        except Exception as e:
+            logging.error(f"🔗 ERROR: Failed to create receiver pubkey: {e}")
+            raise
 
         logging.info(f"🔗 DEBUG: Creating transaction - From: {sender_pub}, To: {reciever_pub}, Amount: {lamports}")
         print(f"🔗 DEBUG: Creating transaction - From: {sender_pub}, To: {reciever_pub}, Amount: {lamports}")
 
         # Get recent blockhash
-        recent_blockhash = self._client.get_latest_blockhash().value.blockhash
+        try:
+            recent_blockhash = self._client.get_latest_blockhash().value.blockhash
+            logging.info(f"🔗 DEBUG: Got recent blockhash: {recent_blockhash}")
+        except Exception as e:
+            logging.error(f"🔗 ERROR: Failed to get recent blockhash: {e}")
+            raise
 
         # Create a transfer instruction
-        instruction = transfer(
-            TransferParams(from_pubkey=sender_pub, to_pubkey=reciever_pub, lamports=lamports)
-        )
+        try:
+            logging.info(f"🔗 DEBUG: Creating transfer instruction with from_pubkey={sender_pub}, to_pubkey={reciever_pub}, lamports={lamports}")
+            instruction = transfer(
+                TransferParams(from_pubkey=sender_pub, to_pubkey=reciever_pub, lamports=lamports)
+            )
+            logging.info(f"🔗 DEBUG: Transfer instruction created successfully")
+        except Exception as e:
+            logging.error(f"🔗 ERROR: Failed to create transfer instruction: {e}")
+            raise
 
         # 5. Compile the message for a versioned transaction
-        message = MessageV0.try_compile(
-            payer=sender_pub,
-            instructions=[instruction],
-            recent_blockhash=recent_blockhash,
-            address_lookup_table_accounts=[]
-            # Optional: add other signers if needed
-        )
+        try:
+            logging.info(f"🔗 DEBUG: Compiling message with payer={sender_pub}")
+            message = MessageV0.try_compile(
+                payer=sender_pub,
+                instructions=[instruction],
+                recent_blockhash=recent_blockhash,
+                address_lookup_table_accounts=[]
+                # Optional: add other signers if needed
+            )
+            logging.info(f"🔗 DEBUG: Message compiled successfully")
+        except Exception as e:
+            logging.error(f"🔗 ERROR: Failed to compile message: {e}")
+            raise
 
         # 6. Create and sign the versioned transaction
-        transaction = VersionedTransaction(message, [self._keypair])
+        try:
+            logging.info(f"🔗 DEBUG: Creating and signing transaction with keypair public key: {self._keypair.pubkey()}")
+            transaction = VersionedTransaction(message, [self._keypair])
+            logging.info(f"🔗 DEBUG: Transaction created and signed successfully")
+        except Exception as e:
+            logging.error(f"🔗 ERROR: Failed to create/sign transaction: {e}")
+            raise
 
         # 7. Send the transaction
         try:
@@ -407,26 +443,54 @@ class SubwalletManager:
     def get_wallet_for_subwallet(subwallet):
         """Get Wallet instance for a gaming wallet"""
         try:
+            logging.info(f"Getting wallet for subwallet {subwallet.id}")
+
             # Decrypt the private key
             private_key_str = decrypt_private_key(subwallet.solana_private_key)
-            
+            logging.info(f"Decrypted private key length: {len(private_key_str)} characters")
+
             # Convert JSON array string back to bytes
             import json
-            private_key_bytes = bytes(json.loads(private_key_str))
-            
+            private_key_list = json.loads(private_key_str)
+            logging.info(f"Private key JSON array length: {len(private_key_list)} items")
+
+            private_key_bytes = bytes(private_key_list)
+            logging.info(f"Private key bytes length: {len(private_key_bytes)} bytes")
+
+            # Handle both old format (64 bytes) and new format (32 bytes)
+            if len(private_key_bytes) == 64:
+                # Old format: take only the first 32 bytes (private key portion)
+                logging.info(f"Converting 64-byte keypair to 32-byte private key for subwallet {subwallet.id}")
+                private_key_bytes = private_key_bytes[:32]
+            elif len(private_key_bytes) != 32:
+                raise ValueError(f"Invalid private key length: {len(private_key_bytes)}, expected 32 or 64 bytes")
+
             # Create keypair from bytes
             from solders.keypair import Keypair
-            keypair = Keypair.from_bytes(private_key_bytes)
-            
+            logging.info(f"Creating keypair from {len(private_key_bytes)} bytes")
+
+            # Keypair.from_bytes expects 64 bytes (private + public key)
+            # but we have 32 bytes (just private key), so use from_seed instead
+            if len(private_key_bytes) == 32:
+                # Use the first 32 bytes as seed to generate the full keypair
+                keypair = Keypair.from_seed(private_key_bytes[:32])
+            else:
+                # Should not happen with our current logic, but handle just in case
+                keypair = Keypair.from_bytes(private_key_bytes)
+            logging.info(f"Successfully created keypair, public key: {keypair.pubkey()}")
+
             # Create wallet instance with the keypair
             wallet = Wallet.__new__(Wallet)
             wallet._client = Client(Wallet.Network.DEV.value)
             wallet._keypair = keypair
             wallet.public_key = keypair.pubkey()
-            
+
+            logging.info(f"Successfully created wallet for subwallet {subwallet.id}")
             return wallet
         except Exception as e:
-            logging.error(f"Failed to get wallet for subwallet {subwallet.id}: {e}")
+            logging.error(f"Failed to get wallet for subwallet {subwallet.id}: {type(e).__name__}: {e}")
+            import traceback
+            logging.error(f"Full traceback: {traceback.format_exc()}")
             return None
     
     @staticmethod
@@ -435,15 +499,31 @@ class SubwalletManager:
         try:
             # Decrypt the private key
             private_key_str = decrypt_private_key(subwallet.solana_private_key)
-            
+
             # Convert JSON array string back to bytes
             import json
             private_key_bytes = bytes(json.loads(private_key_str))
-            
+
+            # Handle both old format (64 bytes) and new format (32 bytes)
+            if len(private_key_bytes) == 64:
+                # Old format: take only the first 32 bytes (private key portion)
+                logging.info(f"Converting 64-byte keypair to 32-byte private key for subwallet {subwallet.id}")
+                private_key_bytes = private_key_bytes[:32]
+            elif len(private_key_bytes) != 32:
+                raise ValueError(f"Invalid private key length: {len(private_key_bytes)}, expected 32 or 64 bytes")
+
             # Create keypair from bytes
             from solders.keypair import Keypair
-            keypair = Keypair.from_bytes(private_key_bytes)
-            
+
+            # Keypair.from_bytes expects 64 bytes (private + public key)
+            # but we have 32 bytes (just private key), so use from_seed instead
+            if len(private_key_bytes) == 32:
+                # Use the first 32 bytes as seed to generate the full keypair
+                keypair = Keypair.from_seed(private_key_bytes[:32])
+            else:
+                # Should not happen with our current logic, but handle just in case
+                keypair = Keypair.from_bytes(private_key_bytes)
+
             return keypair
         except Exception as e:
             logging.error(f"Failed to get keypair for subwallet {subwallet.id}: {e}")
@@ -462,8 +542,16 @@ class SubwalletManager:
     @staticmethod
     def transfer_from_subwallet(subwallet, recipient_address, amount_lamports):
         """Transfer SOL from gaming wallet to recipient"""
+        logging.info(f"Starting transfer from subwallet {subwallet.id} to {recipient_address}, amount: {amount_lamports} lamports")
+
+        # Check if subwallet has a private key
+        if not subwallet.solana_private_key:
+            logging.error(f"Subwallet {subwallet.id} has no private key!")
+            return False, "Gaming wallet has no private key"
+
         wallet = SubwalletManager.get_wallet_for_subwallet(subwallet)
         if not wallet:
+            logging.error(f"Failed to create wallet instance for subwallet {subwallet.id}")
             return False, "Failed to access gaming wallet"
         
         try:

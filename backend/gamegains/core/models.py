@@ -108,7 +108,8 @@ class Subwallet(models.Model):
         solana_address = str(keypair.pubkey())
         
         # Convert keypair to JSON array string and encrypt it
-        private_key_bytes = bytes(keypair)
+        # Get only the private key portion (first 32 bytes) from the keypair
+        private_key_bytes = bytes(keypair)[:32]  # Only take the first 32 bytes (private key)
         private_key_json = f"[{','.join(str(b) for b in private_key_bytes)}]"
         encrypted_private_key = encrypt_private_key(private_key_json)
         

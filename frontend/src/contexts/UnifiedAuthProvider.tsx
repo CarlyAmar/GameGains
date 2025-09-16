@@ -93,6 +93,7 @@ interface UnifiedAuthProvider extends UnifiedAuthState {
     getGamingWalletBalance: () => Promise<number | null>;
     getGamingWalletBalanceFromNetwork: () => Promise<number | null>;
     verifyTransferToGamingWallet: (signature: string, amount: number) => Promise<boolean>;
+    cashOutFromGamingWallet: (amount: number, destinationWallet?: string) => Promise<boolean>;
     refreshGamingWalletInfo: () => Promise<void>;
     
     // Error handling
@@ -1129,6 +1130,53 @@ export const UnifiedAuthProvider: React.FC<{
         }
     }, [authState.token, authState.user, updateAuthState, setGamingWalletError, clearGamingWalletError]);
 
+    const cashOutFromGamingWallet = useCallback(async (amount: number, destinationWallet?: string): Promise<boolean> => {
+        if (!authState.token) {
+            setGamingWalletError('Must be logged in to cash out');
+            return false;
+        }
+
+        updateAuthState({ isLoadingGamingWallet: true });
+        clearGamingWalletError();
+
+        try {
+            const requestData: { amount: number; destination_wallet?: string } = {
+                amount: amount
+            };
+
+            // Use provided destination wallet, or let backend use linked wallet
+            if (destinationWallet) {
+                requestData.destination_wallet = destinationWallet;
+            }
+
+            const response = await axios.post(`${API_BASE_URL}/auth/gaming-wallet/cash-out/`, requestData);
+
+            if (response.data.status === 200) {
+                const newBalance = response.data.new_gaming_balance_sol;
+
+                // Update user state with new gaming balance
+                if (authState.user) {
+                    updateAuthState({
+                        user: { ...authState.user, gaming_balance: newBalance },
+                        isLoadingGamingWallet: false
+                    });
+                }
+
+                console.log('✅ Cash out successful:', response.data);
+                return true;
+            } else {
+                setGamingWalletError(response.data.error || 'Cash out failed');
+                updateAuthState({ isLoadingGamingWallet: false });
+                return false;
+            }
+        } catch (error: any) {
+            const errorMsg = error.response?.data?.error || error.message || 'Cash out failed';
+            setGamingWalletError(errorMsg);
+            updateAuthState({ isLoadingGamingWallet: false });
+            return false;
+        }
+    }, [authState.token, authState.user, updateAuthState, setGamingWalletError, clearGamingWalletError]);
+
     const refreshGamingWalletInfo = useCallback(async (): Promise<void> => {
         if (!authState.token) return;
 
@@ -1210,6 +1258,7 @@ export const UnifiedAuthProvider: React.FC<{
         getGamingWalletBalance,
         getGamingWalletBalanceFromNetwork,
         verifyTransferToGamingWallet,
+        cashOutFromGamingWallet,
         refreshGamingWalletInfo,
         
         // Utility methods

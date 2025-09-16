@@ -1185,3 +1185,129 @@ def gaming_wallet_info(request):
             "status": 500,
             "error": "Failed to get gaming wallet information"
         })
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def cash_out_from_gaming_wallet(request):
+    """
+    Cash out SOL from user's gaming wallet to their linked personal wallet.
+    Requires: amount (in SOL), destination_wallet (optional - uses linked wallet if not provided)
+    """
+    user_prof, _, error_response = get_profile_from_token(request)
+
+    if error_response:
+        return error_response
+
+    # Check if user has a gaming wallet
+    if not hasattr(user_prof, 'subwallet') or not user_prof.subwallet:
+        return Response({
+            "status": 400,
+            "error": "No gaming wallet found for user"
+        })
+
+    amount = request.data.get("amount")
+    destination_wallet = request.data.get("destination_wallet")
+
+    # Validate amount
+    if not amount:
+        return Response({
+            "status": 400,
+            "error": "Amount is required"
+        })
+
+    try:
+        amount = float(amount)
+    except (ValueError, TypeError):
+        return Response({
+            "status": 400,
+            "error": "Invalid amount format"
+        })
+
+    if amount <= 0:
+        return Response({
+            "status": 400,
+            "error": "Amount must be greater than 0"
+        })
+
+    # Use linked wallet if no destination provided
+    if not destination_wallet:
+        if not user_prof.wallet_address:
+            return Response({
+                "status": 400,
+                "error": "No destination wallet provided and no linked wallet found"
+            })
+        destination_wallet = user_prof.wallet_address
+
+    try:
+        from .wallet import SubwalletManager
+        from decimal import Decimal
+        import logging as log
+
+        subwallet = user_prof.subwallet
+        log.info(f"Cash out request from user {user_prof.id}, subwallet {subwallet.id if subwallet else 'None'}")
+
+        # Check gaming wallet balance
+        current_balance_lamports = SubwalletManager.get_balance(subwallet)
+        current_balance_sol = current_balance_lamports / 1_000_000_000
+
+        log.info(f"Cash out request: {amount} SOL from gaming wallet with balance {current_balance_sol} SOL")
+
+        if current_balance_sol < amount:
+            return Response({
+                "status": 400,
+                "error": f"Insufficient balance. Current balance: {current_balance_sol:.9f} SOL"
+            })
+
+        # Convert SOL to lamports for transfer
+        amount_lamports = int(amount * 1_000_000_000)
+
+        # Reserve some lamports for transaction fee (0.000005 SOL = 5000 lamports)
+        if current_balance_lamports < amount_lamports + 5000:
+            return Response({
+                "status": 400,
+                "error": f"Insufficient balance to cover amount + transaction fees. Need at least {(amount_lamports + 5000) / 1_000_000_000:.9f} SOL"
+            })
+
+        # Perform the transfer
+        log.info(f"Transferring {amount_lamports} lamports from gaming wallet to {destination_wallet}")
+
+        success, result = SubwalletManager.transfer_from_subwallet(
+            subwallet,
+            destination_wallet,
+            amount_lamports
+        )
+
+        if success:
+            # Update cached balance
+            new_balance_lamports = SubwalletManager.get_balance(subwallet)
+            new_balance_sol = new_balance_lamports / 1_000_000_000
+
+            subwallet.cached_balance = Decimal(str(new_balance_sol))
+            from django.utils import timezone
+            subwallet.balance_updated_at = timezone.now()
+            subwallet.save()
+
+            log.info(f"✅ Cash out successful: {amount} SOL sent to {destination_wallet}")
+
+            return Response({
+                "status": 200,
+                "message": f"Successfully cashed out {amount} SOL",
+                "amount_sol": amount,
+                "destination_wallet": destination_wallet,
+                "new_gaming_balance_sol": float(new_balance_sol),
+                "transaction_result": str(result)
+            })
+        else:
+            log.error(f"❌ Cash out failed: {result}")
+            return Response({
+                "status": 500,
+                "error": f"Transfer failed: {result}"
+            })
+
+    except Exception as e:
+        log.error(f"Error during cash out: {e}")
+        return Response({
+            "status": 500,
+            "error": "Cash out failed due to internal error"
+        })
