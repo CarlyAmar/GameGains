@@ -383,6 +383,70 @@ export const UnifiedAuthProvider: React.FC<{
         initializeAuth();
     }, []);  // Empty dependency - only run once on mount
 
+    // Auto-connect wallet if user has linked wallet but wallet is not connected
+    useEffect(() => {
+        const attemptAutoConnect = async () => {
+            // Only attempt if user is logged in, has a linked wallet, but wallet is not connected
+            if (authState.isLoggedIn &&
+                authState.user?.wallet_address &&
+                !authState.wallet?.connected &&
+                !authState.isAuthenticating) {
+
+                console.log('🔄 Attempting auto-connect for user with linked wallet:', authState.user.wallet_address);
+
+                try {
+                    // Check if Phantom wallet is available and has the expected account
+                    const target = (window as any).solana;
+                    if (target && target.isPhantom) {
+                        // Try to connect with onlyIfTrusted=true (silent connection)
+                        const response = await target.connect({ onlyIfTrusted: true });
+
+                        if (response?.publicKey?.toString() === authState.user.wallet_address) {
+                            console.log('✅ Auto-connected wallet matches linked wallet');
+
+                            const walletAdapter = {
+                                publicKey: response.publicKey,
+                                signTransaction: target.signTransaction?.bind(target),
+                                signAllTransactions: target.signAllTransactions?.bind(target),
+                                signMessage: target.signMessage?.bind(target),
+                                connected: true,
+                            };
+
+                            const balance = connection.current ?
+                                await getBalance(connection.current, response.publicKey) : 0;
+
+                            const newWalletState: WalletState = {
+                                publicKey: response.publicKey,
+                                balance,
+                                connected: true,
+                                provider: 'phantom',
+                                walletAdapter,
+                            };
+
+                            updateAuthState({
+                                wallet: newWalletState,
+                                walletError: null,
+                            });
+
+                            console.log('✅ Auto-connected wallet successfully restored');
+                        } else if (response?.publicKey) {
+                            console.log('⚠️ Auto-connected wallet does not match linked wallet');
+                            console.log('Expected:', authState.user.wallet_address);
+                            console.log('Connected:', response.publicKey.toString());
+                        }
+                    }
+                } catch (error) {
+                    // Silent failure for auto-connect is expected if user hasn't granted permission
+                    console.log('🔇 Auto-connect failed (expected if user hasn\'t granted permission):', error);
+                }
+            }
+        };
+
+        // Delay auto-connect to ensure auth state is fully initialized
+        const timeoutId = setTimeout(attemptAutoConnect, 1000);
+        return () => clearTimeout(timeoutId);
+    }, [authState.isLoggedIn, authState.user?.wallet_address, authState.wallet?.connected, authState.isAuthenticating, updateAuthState]);
+
     // Get latest blockhash every 10 seconds
     useEffect(() => {
         const intervalId = setInterval(() => {
