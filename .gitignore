@@ -30,3 +30,6 @@ db.sqlite3
 target/
 *.key
 keys/
+__tests__/
+KEYPAIRS_BACKUP.txt
+.anchor

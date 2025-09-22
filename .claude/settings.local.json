@@ -4,7 +4,9 @@
       "mcp__ide__getDiagnostics",
       "Bash(npm install)",
       "Bash(npm audit:*)",
-      "Bash(npm install:*)"
+      "Bash(npm install:*)",
+      "Bash(docker-compose logs:*)",
+      "Bash(docker logs:*)"
     ],
     "deny": []
   }
