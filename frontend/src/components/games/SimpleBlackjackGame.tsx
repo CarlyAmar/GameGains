@@ -1,11 +1,11 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Play, RotateCcw, Spade, Heart, Diamond, Club, Plus } from 'lucide-react';
+import { Play, RotateCcw, Spade, Heart, Diamond, Club, Plus, Loader2 } from 'lucide-react';
 import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
 import TransferToGamingWallet from '../TransferToGamingWallet';
 import axios from 'axios';
-import { Connection } from '@solana/web3.js';
+import { Connection, PublicKey } from '@solana/web3.js';
 import { AnchorProvider } from '@coral-xyz/anchor';
 import { SolanaGameContract } from '../../services/solanaContract';
 
@@ -89,7 +89,7 @@ const SimpleBlackjackGame: React.FC = () => {
   
   // Solana contract integration
   const [solanaContract, setSolanaContract] = useState<SolanaGameContract | null>(null);
-  const [contractBalance, setContractBalance] = useState<number>(0);
+  const [houseBalance, setHouseBalance] = useState<number>(0);
   
   // Transfer modal state
   const [showTransferModal, setShowTransferModal] = useState(false);
@@ -110,6 +110,23 @@ const SimpleBlackjackGame: React.FC = () => {
     won: false
   });
 
+  // Loading states for transaction processing
+  const [isCreatingGame, setIsCreatingGame] = useState(false);
+  const [isProcessingAction, setIsProcessingAction] = useState(false);
+  const [loadingAction, setLoadingAction] = useState<string | null>(null);
+
+  const getHouseAccountBalance = async (): Promise<number> => {
+    try {
+      const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
+      const houseAccountAddress = 'EeSDkFN4G8Rjn1vdg8JvJj7ybNvUW47amSt6uJgPZfrr';
+      const response = await connection.getBalance(new PublicKey(houseAccountAddress));
+      return response / 1_000_000_000; // Convert lamports to SOL
+    } catch (error) {
+      console.error('Failed to get house account balance:', error);
+      return 0;
+    }
+  };
+
   const initSolanaContract = async () => {
     if (connected && publicKey) {
       try {
@@ -121,12 +138,12 @@ const SimpleBlackjackGame: React.FC = () => {
         await contract.initialize(provider);
         setSolanaContract(contract);
         
-        // Get contract balance
-        const balance = await contract.getContractBalance();
-        setContractBalance(balance);
+        // Get house account balance
+        const houseAccountBalance = await getHouseAccountBalance();
+        setHouseBalance(houseAccountBalance);
         
         console.log('🎮 Solana contract integration ready');
-        console.log('🎮 Contract balance:', balance);
+        console.log('🎮 House balance:', houseAccountBalance);
       } catch (error) {
         console.error('Failed to initialize Solana contract:', error);
       }
@@ -137,6 +154,15 @@ const SimpleBlackjackGame: React.FC = () => {
   useEffect(() => {
     initSolanaContract();
   }, [connected , publicKey]);
+
+  // Load house balance on component mount
+  useEffect(() => {
+    const loadHouseBalance = async () => {
+      const balance = await getHouseAccountBalance();
+      setHouseBalance(balance);
+    };
+    loadHouseBalance();
+  }, []);
 
   // Refresh gaming wallet balance when user logs in (only once per session)
   useEffect(() => {
@@ -227,6 +253,7 @@ const SimpleBlackjackGame: React.FC = () => {
       return;
     }
 
+    setIsCreatingGame(true);
     try {
       console.log('🎮 Creating blackjack game with gaming wallet, bet:', betAmount, 'SOL');
 
@@ -245,11 +272,9 @@ const SimpleBlackjackGame: React.FC = () => {
         return;
       }
       
-      // Update contract balance after transaction
-      const newBalance = await solanaContract?.getContractBalance();
-      if (newBalance !== undefined) {
-        setContractBalance(newBalance);
-      }
+      // Update house balance after transaction
+      const newHouseBalance = await getHouseAccountBalance();
+      setHouseBalance(newHouseBalance);
       
       setGameID(response.data.game_id);
       
@@ -292,10 +317,12 @@ const SimpleBlackjackGame: React.FC = () => {
       if (isLoggedIn) {
         getGamingWalletBalance();
       }
-      
+
     } catch (error) {
       console.error("Error creating game with contract:", error);
       alert("Failed to create game. Please try again.");
+    } finally {
+      setIsCreatingGame(false);
     }
   };
 
@@ -373,6 +400,10 @@ const SimpleBlackjackGame: React.FC = () => {
       console.error(`Invalid action: ${action}`);
       return;
     }
+
+    setIsProcessingAction(true);
+    setLoadingAction(action);
+
     axios.post(`${api_base}/blackjack/${gameID}/`, {
       action: action,
     }, {
@@ -388,6 +419,9 @@ const SimpleBlackjackGame: React.FC = () => {
     }).catch(error => {
       console.error(`Error ${action}ing:`, error);
       alert(`Failed to ${action}. Please try again.`);
+    }).finally(() => {
+      setIsProcessingAction(false);
+      setLoadingAction(null);
     })
   }
 
@@ -492,25 +526,39 @@ const SimpleBlackjackGame: React.FC = () => {
                 {gameID === null && (
                   <Button
                     onClick={createGame}
-                    disabled={!connected}
+                    disabled={!connected || isCreatingGame}
                     className="w-full"
-                    icon={<Play className="w-4 h-4" />}
+                    icon={isCreatingGame ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
                   >
-                    {connected ? 'Deal Cards' : 'Connect Wallet'}
+                    {isCreatingGame ? 'Creating Game...' :
+                     connected ? 'Deal Cards' : 'Connect Wallet'}
                   </Button>
                 )}
-                
+
                 {!gameStateBJ.finished && gameID && (
                   <div className="grid grid-cols-2 gap-4">
-                    <Button onClick={hit} disabled={gameStateBJ.finished}>
-                      Hit
+                    <Button
+                      onClick={hit}
+                      disabled={gameStateBJ.finished || isProcessingAction}
+                      icon={isProcessingAction && loadingAction === 'hit' ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
+                    >
+                      {isProcessingAction && loadingAction === 'hit' ? 'Processing...' : 'Hit'}
                     </Button>
-                    <Button onClick={stand}>
-                      Stand
+                    <Button
+                      onClick={stand}
+                      disabled={isProcessingAction}
+                      icon={isProcessingAction && loadingAction === 'stand' ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
+                    >
+                      {isProcessingAction && loadingAction === 'stand' ? 'Processing...' : 'Stand'}
                     </Button>
                     {canDoubleDown() && (
-                      <Button onClick={double} className="col-span-2">
-                        Double Down
+                      <Button
+                        onClick={double}
+                        className="col-span-2"
+                        disabled={isProcessingAction}
+                        icon={isProcessingAction && loadingAction === 'double_down' ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
+                      >
+                        {isProcessingAction && loadingAction === 'double_down' ? 'Processing...' : 'Double Down'}
                       </Button>
                     )}
                   </div>
@@ -541,7 +589,18 @@ const SimpleBlackjackGame: React.FC = () => {
 
           {/* Betting Panel */}
           <Card className="p-6">
-            <h3 className="text-xl font-bold text-yellow-400 mb-6">Game: {gameID}</h3>
+            <h3 className="text-xl font-bold text-yellow-400 mb-4">Game: {gameID}</h3>
+
+            {/* Transaction Status Indicator */}
+            {(isCreatingGame || isProcessingAction) && (
+              <div className="bg-blue-900/50 border border-blue-500 rounded-lg p-3 mb-4 flex items-center space-x-2">
+                <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                <span className="text-blue-400 text-sm">
+                  {isCreatingGame ? 'Creating game...' :
+                   isProcessingAction ? `Processing ${loadingAction}...` : 'Processing transaction...'}
+                </span>
+              </div>
+            )}
             
             {/* Balance */}
             <div className="bg-gray-800 rounded-lg p-4 mb-6">
@@ -560,11 +619,11 @@ const SimpleBlackjackGame: React.FC = () => {
               <div className="text-2xl font-bold text-yellow-400">{gamingBalance.toFixed(4)} SOL</div>
               <div className="text-sm text-gray-400 mt-2">Personal Wallet {connected ? '(Connected)' : '(Disconnected)'}</div>
               <div className="text-lg font-bold text-green-400">{connected ? balance.toFixed(4) : '0.0000'} SOL</div>
-              <div className="text-sm text-gray-400 mt-2">Contract Balance</div>
-              <div className="text-lg font-bold text-blue-400">{contractBalance.toFixed(4)} SOL</div>
+              <div className="text-sm text-gray-400 mt-2">House Balance (Reserve Capacity)</div>
+              <div className="text-lg font-bold text-blue-400">{houseBalance.toFixed(4)} SOL</div>
               {/* Debug info */}
               <div className="text-xs text-gray-500 mt-2">
-                Debug: connected={connected.toString()}, balance={balance}, contract={contractBalance}
+                Debug: connected={connected.toString()}, balance={balance}, house={houseBalance.toFixed(4)}
               </div>
             </div>
 
@@ -581,7 +640,7 @@ const SimpleBlackjackGame: React.FC = () => {
                   step="0.01"
                   min="0.01"
                   max={gamingBalance}
-                  disabled={gameID !== null}
+                  disabled={gameID !== null || isCreatingGame || isProcessingAction}
                   className="flex-1 px-3 py-2 bg-gray-800 border border-gray-600 rounded-lg text-white disabled:opacity-50"
                 />
                 <span className="text-gray-400">SOL</span>
@@ -589,21 +648,21 @@ const SimpleBlackjackGame: React.FC = () => {
               <div className="flex gap-2 mt-2">
                 <button
                   onClick={() => setBetAmount(0.1)}
-                  disabled={gameID !== null}
+                  disabled={gameID !== null || isCreatingGame || isProcessingAction}
                   className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50"
                 >
                   0.1
                 </button>
                 <button
                   onClick={() => setBetAmount(0.5)}
-                  disabled={gameID !== null}
+                  disabled={gameID !== null || isCreatingGame || isProcessingAction}
                   className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50"
                 >
                   0.5
                 </button>
                 <button
                   onClick={() => setBetAmount(1.0)}
-                  disabled={gameID !== null}
+                  disabled={gameID !== null || isCreatingGame || isProcessingAction}
                   className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50"
                 >
                   1.0
