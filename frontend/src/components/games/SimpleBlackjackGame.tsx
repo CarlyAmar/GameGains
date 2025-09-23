@@ -117,7 +117,10 @@ const SimpleBlackjackGame: React.FC = () => {
 
   const getHouseAccountBalance = async (): Promise<number> => {
     try {
-      const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
+      const rpcUrl = import.meta.env.VITE_SOLANA_NETWORK === 'local'
+        ? 'http://localhost:8899'
+        : 'https://api.devnet.solana.com';
+      const connection = new Connection(rpcUrl, 'confirmed');
       const houseAccountAddress = 'EeSDkFN4G8Rjn1vdg8JvJj7ybNvUW47amSt6uJgPZfrr';
       const response = await connection.getBalance(new PublicKey(houseAccountAddress));
       return response / 1_000_000_000; // Convert lamports to SOL
@@ -130,7 +133,10 @@ const SimpleBlackjackGame: React.FC = () => {
   const initSolanaContract = async () => {
     if (connected && publicKey) {
       try {
-        const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
+        const rpcUrl = import.meta.env.VITE_SOLANA_NETWORK === 'local'
+          ? 'http://localhost:8899'
+          : 'https://api.devnet.solana.com';
+        const connection = new Connection(rpcUrl, 'confirmed');
         console.log('Wallet object:', walletAdapter);
         console.log('Wallet publicKey:', walletAdapter?.publicKey);
         const provider = new AnchorProvider(connection, walletAdapter as any, {});

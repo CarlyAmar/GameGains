@@ -44,6 +44,22 @@ done
 echo "💰 Requesting SOL airdrop for deployment..."
 solana airdrop 10 || true
 
+# Auto-fund server account if using local validator
+if [ "$SOLANA_NETWORK" = "local" ] || [ -z "$SOLANA_NETWORK" ]; then
+    echo "💸 Auto-funding server account for local development..."
+    SERVER_ACCOUNT=${GAMEGAINS_SERVER_PUBKEY:-EeSDkFN4G8Rjn1vdg8JvJj7ybNvUW47amSt6uJgPZfrr}
+    echo "🔧 Funding server account: $SERVER_ACCOUNT"
+    solana airdrop 100 "$SERVER_ACCOUNT" || echo "⚠️  Server funding failed (might already have funds)"
+
+    # Fund known gaming wallet if provided
+    if [ ! -z "$GAMING_WALLET_TO_FUND" ]; then
+        echo "🎮 Funding gaming wallet: $GAMING_WALLET_TO_FUND"
+        solana airdrop 5 "$GAMING_WALLET_TO_FUND" || echo "⚠️  Gaming wallet funding failed"
+    fi
+
+    echo "✅ Auto-funding complete"
+fi
+
 # Build and deploy the contract
 echo "🔨 Building and deploying contract..."
 cd /gamegains/contracts/gamegains-contracts

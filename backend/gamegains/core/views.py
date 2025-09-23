@@ -291,7 +291,13 @@ def create_blackjack(request):
         from solders.pubkey import Pubkey
         
         # Get live balance directly from Solana network
-        connection = Client('https://api.devnet.solana.com')
+        import os
+        network = os.getenv('SOLANA_NETWORK', 'local')
+        if network == 'devnet':
+            rpc_url = "https://api.devnet.solana.com"
+        else:  # local
+            rpc_url = "http://contracts:8899"
+        connection = Client(rpc_url)
         gaming_wallet_pubkey = Pubkey.from_string(user_prof.subwallet.solana_address)
         gaming_balance_lamports = connection.get_balance(gaming_wallet_pubkey).value
         gaming_balance_sol = gaming_balance_lamports / 1_000_000_000
@@ -480,7 +486,13 @@ def play_blackjack(request, game_id):
             # Check FRESH gaming wallet balance for double down
             try:
                 # Get live balance directly from Solana network
-                connection = Client('https://api.devnet.solana.com')
+                import os
+                network = os.getenv('SOLANA_NETWORK', 'local')
+                if network == 'devnet':
+                    rpc_url = "https://api.devnet.solana.com"
+                else:  # local
+                    rpc_url = "http://contracts:8899"
+                connection = Client(rpc_url)
                 gaming_wallet_pubkey = Pubkey.from_string(user_prof.subwallet.solana_address)
                 gaming_balance_lamports = connection.get_balance(gaming_wallet_pubkey).value
                 gaming_balance_sol = gaming_balance_lamports / 1_000_000_000

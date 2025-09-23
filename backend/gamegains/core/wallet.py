@@ -48,14 +48,24 @@ class Wallet:
         MAIN = "https://api.mainnet-beta.solana.com"
         DEV = "https://api.devnet.solana.com"
         TEST = "https://api.testnet.solana.com"
+        LOCAL = "http://contracts:8899"
 
-    def __init__(self, public_key: Union[str, None] = None, network: Network = Network.DEV):
+    def __init__(self, public_key: Union[str, None] = None, network: Network = None):
         """
         Initializes the Wallet with a public key and connects to the Solana network.
         If no public key is provided, it will load the keypair from the default path.
         :param public_key: Optional; If provided, this will be used as the public key.
-        :param network: The Solana network to connect to. Defaults to DEV.
+        :param network: The Solana network to connect to. Defaults to env or DEV.
         """
+        if network is None:
+            # Use environment variable to determine network
+            network_env = os.getenv('SOLANA_NETWORK', 'devnet')
+            if network_env == 'local':
+                network = self.Network.LOCAL
+            elif network_env == 'devnet':
+                network = self.Network.DEV
+            else:
+                network = self.Network.DEV  # fallback
         self._client = Client(network.value)
         assert self._client.is_connected()
 
@@ -480,8 +490,17 @@ class SubwalletManager:
             logging.info(f"Successfully created keypair, public key: {keypair.pubkey()}")
 
             # Create wallet instance with the keypair
+            import os
+            network_env = os.getenv('SOLANA_NETWORK', 'devnet')
+            if network_env == 'local':
+                network = Wallet.Network.LOCAL
+            elif network_env == 'devnet':
+                network = Wallet.Network.DEV
+            else:
+                network = Wallet.Network.DEV  # fallback
+
             wallet = Wallet.__new__(Wallet)
-            wallet._client = Client(Wallet.Network.DEV.value)
+            wallet._client = Client(network.value)
             wallet._keypair = keypair
             wallet.public_key = keypair.pubkey()
 
@@ -533,7 +552,16 @@ class SubwalletManager:
     def get_balance(subwallet):
         """Get current balance for a gaming wallet"""
         try:
-            wallet = Wallet(public_key=subwallet.solana_address)
+            import os
+            network_env = os.getenv('SOLANA_NETWORK', 'devnet')
+            if network_env == 'local':
+                network = Wallet.Network.LOCAL
+            elif network_env == 'devnet':
+                network = Wallet.Network.DEV
+            else:
+                network = Wallet.Network.DEV  # fallback
+
+            wallet = Wallet(public_key=subwallet.solana_address, network=network)
             return wallet.balance()
         except Exception as e:
             logging.error(f"Failed to get balance for subwallet {subwallet.id}: {e}")

@@ -59,6 +59,7 @@ class GameGainsAnchorClient:
     def create_game_instruction(
         self,
         player: Pubkey,
+        server: Pubkey,
         game_id: str,
         bet_amount: int,
         game_type: str = "Blackjack",
@@ -103,7 +104,7 @@ class GameGainsAnchorClient:
         instruction_data = self._serialize_create_game_args(args)
         
         # Build account metas from IDL
-        accounts = self._build_create_game_accounts(player, game_id)
+        accounts = self._build_create_game_accounts(player, server, game_id)
         
         return Instruction(
             program_id=self.program_id,
@@ -208,15 +209,16 @@ class GameGainsAnchorClient:
         # Combine discriminator + serialized args
         return discriminator + serialized_args
     
-    def _build_create_game_accounts(self, player: Pubkey, game_id: str) -> List[AccountMeta]:
+    def _build_create_game_accounts(self, player: Pubkey, server: Pubkey, game_id: str) -> List[AccountMeta]:
         """Build account metas for create_game instruction"""
         # Derive PDAs
         game_state_pda = self._derive_game_state_pda()
         game_session_pda = self._derive_game_session_pda(game_id)
         system_program = Pubkey.from_string("11111111111111111111111111111111")
-        
+
         return [
             AccountMeta(player, is_signer=True, is_writable=True),
+            AccountMeta(server, is_signer=True, is_writable=True),
             AccountMeta(game_state_pda, is_signer=False, is_writable=False),
             AccountMeta(game_session_pda, is_signer=False, is_writable=True),
             AccountMeta(system_program, is_signer=False, is_writable=False)

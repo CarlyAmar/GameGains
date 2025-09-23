@@ -26,6 +26,11 @@
           "signer": true
         },
         {
+          "name": "server",
+          "writable": true,
+          "signer": true
+        },
+        {
           "name": "game_state",
           "pda": {
             "seeds": [

@@ -44,7 +44,14 @@ class SolanaGameContract:
     # Contract program ID (from your anchor deploy)
     PROGRAM_ID = "3ecQXNfxCfy4uCWA86XTD2hW4A2E4vmr17iT6pMNG2c1"
     
-    def __init__(self, rpc_url: str = "https://api.devnet.solana.com"):
+    def __init__(self, rpc_url: str = None):
+        if rpc_url is None:
+            # Use environment variable to determine network
+            network = os.getenv('SOLANA_NETWORK', 'local')
+            if network == 'devnet':
+                rpc_url = "https://api.devnet.solana.com"
+            else:  # local
+                rpc_url = "http://contracts:8899"
         self.connection = Client(rpc_url)
         self.program_id = Pubkey.from_string(self.PROGRAM_ID)
         self.server_auth = ServerAuth()  # Load server keypair from env
@@ -143,6 +150,7 @@ class SolanaGameContract:
             anchor_client = get_anchor_client()
             create_game_ix = anchor_client.create_game_instruction(
                 player=player_pubkey,
+                server=self.server_keypair.pubkey(),
                 game_id=game_id,
                 bet_amount=bet_lamports,
                 game_type=game_type,
@@ -161,9 +169,9 @@ class SolanaGameContract:
             )
             
             transaction = Transaction.new_unsigned(message)
-            
-            # Sign transaction
-            transaction.sign([player_keypair], recent_blockhash)
+
+            # Sign transaction with both player and server keypairs
+            transaction.sign([player_keypair, self.server_keypair], recent_blockhash)
             
             result = self.connection.send_transaction(
                 transaction,

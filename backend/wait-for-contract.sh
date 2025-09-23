@@ -17,12 +17,17 @@ for i in {1..60}; do
     sleep 2
 done
 
-# Wait a bit more for validator stability
-sleep 5
+# Wait a bit more for validator stability and account propagation
+echo "⏳ Waiting for validator to stabilize..."
+sleep 10
+
+# Fund local accounts if needed
+echo "💰 Checking local validator funding..."
+cd /gamegains/backend
+bash fund_local_accounts.sh
 
 # Run contract initialization
 echo "🔧 Initializing contract and registering server..."
-cd /gamegains/backend
 python3 initialize_contract.py
 
 if [ $? -eq 0 ]; then

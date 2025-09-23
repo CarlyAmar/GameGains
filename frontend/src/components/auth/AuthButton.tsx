@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, LogIn, LogOut, Wallet, Link as LinkIcon, ChevronDown, ArrowRightLeft, ArrowDownLeft } from 'lucide-react';
+import { User, LogIn, LogOut, Wallet, Link as LinkIcon, ChevronDown, ArrowRightLeft, ArrowDownLeft, Copy, Check } from 'lucide-react';
 import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import { ColorTokens } from '../../styles/tokens';
 import Button from '../ui/Button';
@@ -15,6 +15,8 @@ const AuthButton: React.FC = () => {
   const [showAutoLinkNotification, setShowAutoLinkNotification] = useState(false);
   const [showAddFunds, setShowAddFunds] = useState(false);
   const [showCashOut, setShowCashOut] = useState(false);
+  const [copiedGaming, setCopiedGaming] = useState(false);
+  const [copiedPersonal, setCopiedPersonal] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown when clicking outside
@@ -45,6 +47,26 @@ const AuthButton: React.FC = () => {
 
   const handleSwitchMode = () => {
     setAuthMode(authMode === 'login' ? 'register' : 'login');
+  };
+
+  const copyToClipboard = async (text: string, type: 'gaming' | 'personal') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (type === 'gaming') {
+        setCopiedGaming(true);
+        setTimeout(() => setCopiedGaming(false), 2000);
+      } else {
+        setCopiedPersonal(true);
+        setTimeout(() => setCopiedPersonal(false), 2000);
+      }
+    } catch (err) {
+      console.error('Failed to copy to clipboard:', err);
+    }
+  };
+
+  const truncateAddress = (address: string) => {
+    if (!address) return '';
+    return `${address.slice(0, 4)}...${address.slice(-4)}`;
   };
 
   const handleCashOut = () => {
@@ -132,6 +154,24 @@ const AuthButton: React.FC = () => {
                       <div className={`text-lg font-bold text-[${ColorTokens.accentPrimary}]`}>
                         {user.gaming_balance?.toFixed(4) || '0.0000'} SOL
                       </div>
+                      {user.gaming_wallet && (
+                        <div className="flex items-center justify-between mt-2 pt-2 border-t border-[#333]">
+                          <span className="text-xs text-gray-400 font-mono">
+                            {truncateAddress(user.gaming_wallet)}
+                          </span>
+                          <button
+                            onClick={() => copyToClipboard(user.gaming_wallet!, 'gaming')}
+                            className="ml-2 p-1 hover:bg-gray-600 rounded transition-colors"
+                            title="Copy gaming wallet address"
+                          >
+                            {copiedGaming ? (
+                              <Check className="w-3 h-3 text-green-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-gray-400 hover:text-white" />
+                            )}
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {/* Personal Wallet - Always show but disabled state when not connected */}
@@ -149,7 +189,24 @@ const AuthButton: React.FC = () => {
                       <div className={`text-lg font-bold ${wallet?.connected ? 'text-green-400' : 'text-gray-500'}`}>
                         {wallet?.connected ? (wallet?.balance?.toFixed(4) || '0.0000') : '---.----'} SOL
                       </div>
-                      {!wallet?.connected && (
+                      {wallet?.connected && wallet?.publicKey ? (
+                        <div className="flex items-center justify-between mt-2 pt-2 border-t border-[#333]">
+                          <span className="text-xs text-gray-400 font-mono">
+                            {truncateAddress(wallet.publicKey.toString())}
+                          </span>
+                          <button
+                            onClick={() => copyToClipboard(wallet.publicKey!.toString(), 'personal')}
+                            className="ml-2 p-1 hover:bg-gray-600 rounded transition-colors"
+                            title="Copy personal wallet address"
+                          >
+                            {copiedPersonal ? (
+                              <Check className="w-3 h-3 text-green-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-gray-400 hover:text-white" />
+                            )}
+                          </button>
+                        </div>
+                      ) : !wallet?.connected && (
                         <div className="text-xs text-gray-500 mt-1">
                           Not connected
                         </div>
@@ -200,6 +257,23 @@ const AuthButton: React.FC = () => {
                     onSuccess={() => setIsOpen(false)}
                   />
                 )}
+              </div>
+
+              {/* Network Indicator */}
+              <div className={`
+                text-xs text-center p-2 rounded border-t
+                border-[${ColorTokens.overlayLight}] text-[${ColorTokens.textTertiary}]
+              `}>
+                <div className="flex items-center justify-center space-x-2">
+                  <div className={`w-2 h-2 rounded-full ${
+                    import.meta.env.VITE_SOLANA_NETWORK === 'local'
+                      ? 'bg-yellow-500'
+                      : 'bg-green-500'
+                  }`}></div>
+                  <span>
+                    Network: {import.meta.env.VITE_SOLANA_NETWORK === 'local' ? 'Local Validator' : 'Devnet'}
+                  </span>
+                </div>
               </div>
 
               {/* Logout Button */}
@@ -298,10 +372,27 @@ const AuthButton: React.FC = () => {
             </div>
 
             {/* Wallet Authentication */}
-            <WalletAuthButton 
-              mode="auth" 
+            <WalletAuthButton
+              mode="auth"
               onSuccess={handleAuthSuccess}
             />
+
+            {/* Network Indicator */}
+            <div className={`
+              text-xs text-center p-2 rounded border-t
+              border-[${ColorTokens.overlayLight}] text-[${ColorTokens.textTertiary}]
+            `}>
+              <div className="flex items-center justify-center space-x-2">
+                <div className={`w-2 h-2 rounded-full ${
+                  import.meta.env.VITE_SOLANA_NETWORK === 'local'
+                    ? 'bg-yellow-500'
+                    : 'bg-green-500'
+                }`}></div>
+                <span>
+                  Network: {import.meta.env.VITE_SOLANA_NETWORK === 'local' ? 'Local Validator' : 'Devnet'}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       )}

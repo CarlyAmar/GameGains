@@ -40,7 +40,10 @@ const TransferToGamingWallet: React.FC<TransferToGamingWalletProps> = ({
     setSuccess('');
 
     try {
-      const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
+      const rpcUrl = import.meta.env.VITE_SOLANA_NETWORK === 'local'
+        ? 'http://localhost:8899'
+        : 'https://api.devnet.solana.com';
+      const connection = new Connection(rpcUrl, 'confirmed');
       
       // Create transfer transaction
       const fromPubkey = wallet.publicKey!;

@@ -485,7 +485,10 @@ export const UnifiedAuthProvider: React.FC<{
         const intervalId = setInterval(async () => {
             try {
                 // Get balance directly from network
-                const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
+                const rpcUrl = import.meta.env.VITE_SOLANA_NETWORK === 'local'
+                  ? 'http://localhost:8899'
+                  : 'https://api.devnet.solana.com';
+                const connection = new Connection(rpcUrl, 'confirmed');
                 const publicKey = new PublicKey(authState.user!.gaming_wallet!);
                 const balanceLamports = await connection.getBalance(publicKey);
                 const balanceSol = balanceLamports / 1_000_000_000;
@@ -1065,7 +1068,10 @@ export const UnifiedAuthProvider: React.FC<{
 
         try {
             // Connect directly to Solana network to get balance
-            const connection = new Connection('https://api.devnet.solana.com', 'confirmed');
+            const rpcUrl = import.meta.env.VITE_SOLANA_NETWORK === 'local'
+              ? 'http://localhost:8899'
+              : 'https://api.devnet.solana.com';
+            const connection = new Connection(rpcUrl, 'confirmed');
             const publicKey = new PublicKey(authState.user.gaming_wallet);
             
             const balanceLamports = await connection.getBalance(publicKey);

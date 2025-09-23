@@ -66,7 +66,7 @@ pub mod gamegains_contracts {
         max_payout_multiplier: u64, // e.g., 200 = 2.00x payout
     ) -> Result<()> {
         let game_state = &ctx.accounts.game_state;
-        
+
         // Security checks
         require!(!game_state.is_paused, GameError::ContractPaused);
         require!(bet_amount >= MIN_BET, GameError::BetTooSmall);
@@ -75,9 +75,15 @@ pub mod gamegains_contracts {
         require!(max_payout_multiplier >= 100, GameError::InvalidMultiplier); // At least 1.0x
         require!(max_payout_multiplier <= 1000, GameError::InvalidMultiplier); // Max 10.0x
 
+        // Verify server is authorized
+        require!(
+            game_state.authorized_servers.contains(&ctx.accounts.server.key()),
+            GameError::UnauthorizedServer
+        );
+
         let game_session = &mut ctx.accounts.game_session;
         let clock = Clock::get()?;
-        
+
         // Initialize game session
         game_session.game_id = game_id.clone();
         game_session.player = ctx.accounts.player.key();
@@ -89,22 +95,48 @@ pub mod gamegains_contracts {
         game_session.resolved_at = 0;
         game_session.payout_amount = 0;
 
+        // Calculate house liability (max payout - player bet)
+        let max_payout = bet_amount
+            .checked_mul(max_payout_multiplier)
+            .ok_or(GameError::MathOverflow)?
+            .checked_div(100)
+            .ok_or(GameError::MathOverflow)?;
+
+        let house_liability = max_payout
+            .checked_sub(bet_amount)
+            .ok_or(GameError::MathOverflow)?;
+
         // Transfer bet amount from player to game session account (acts as escrow)
-        let transfer_instruction = system_program::Transfer {
+        let player_transfer = system_program::Transfer {
             from: ctx.accounts.player.to_account_info(),
             to: ctx.accounts.game_session.to_account_info(),
         };
-        
-        let cpi_context = CpiContext::new(
-            ctx.accounts.system_program.to_account_info(),
-            transfer_instruction,
-        );
-        
-        system_program::transfer(cpi_context, bet_amount)?;
 
-        msg!("Game created: {} | Player: {} | Bet: {} lamports | Type: {:?}", 
-             game_id, ctx.accounts.player.key(), bet_amount, game_type);
-        
+        let player_cpi_context = CpiContext::new(
+            ctx.accounts.system_program.to_account_info(),
+            player_transfer,
+        );
+
+        system_program::transfer(player_cpi_context, bet_amount)?;
+
+        // Transfer house liability reserve from server to game session account
+        if house_liability > 0 {
+            let server_transfer = system_program::Transfer {
+                from: ctx.accounts.server.to_account_info(),
+                to: ctx.accounts.game_session.to_account_info(),
+            };
+
+            let server_cpi_context = CpiContext::new(
+                ctx.accounts.system_program.to_account_info(),
+                server_transfer,
+            );
+
+            system_program::transfer(server_cpi_context, house_liability)?;
+        }
+
+        msg!("Game created: {} | Player: {} | Bet: {} | House Reserve: {} | Total Escrow: {} lamports | Type: {:?}",
+             game_id, ctx.accounts.player.key(), bet_amount, house_liability, bet_amount + house_liability, game_type);
+
         Ok(())
     }
 
@@ -168,38 +200,26 @@ pub mod gamegains_contracts {
             GameError::GameExpired
         );
 
-        let bet_amount = ctx.accounts.game_session.bet_amount;
-        let mut payout_amount = 0u64;
+        // Get all escrowed funds from game session (player bet + house reserve)
+        let total_escrowed_funds = ctx.accounts.game_session.to_account_info().lamports();
+        let account_rent_exemption = 0; // We'll empty the account completely
+        let transferable_amount = total_escrowed_funds.saturating_sub(account_rent_exemption);
 
-        if player_won {
-            // Calculate payout: bet_amount * (payout_multiplier / 100)
-            payout_amount = bet_amount
-                .checked_mul(payout_multiplier)
-                .ok_or(GameError::MathOverflow)?
-                .checked_div(100)
-                .ok_or(GameError::MathOverflow)?;
-            
-            // Ensure we don't pay more than the escrow contains
-            let available_balance = ctx.accounts.game_session.to_account_info().lamports();
-            if payout_amount > available_balance {
-                payout_amount = available_balance;
+        let payout_amount = if player_won {
+            // Player wins: give all escrowed funds to player
+            if transferable_amount > 0 {
+                **ctx.accounts.game_session.to_account_info().try_borrow_mut_lamports()? -= transferable_amount;
+                **ctx.accounts.player.to_account_info().try_borrow_mut_lamports()? += transferable_amount;
             }
-
-            // Transfer winnings to player
-            if payout_amount > 0 {
-                **ctx.accounts.game_session.to_account_info().try_borrow_mut_lamports()? -= payout_amount;
-                **ctx.accounts.player.to_account_info().try_borrow_mut_lamports()? += payout_amount;
-            }
+            transferable_amount
         } else {
-            // Player lost - transfer funds to treasury
-            let available_balance = ctx.accounts.game_session.to_account_info().lamports();
-            let treasury_amount = bet_amount.min(available_balance);
-
-            if treasury_amount > 0 {
-                **ctx.accounts.game_session.to_account_info().try_borrow_mut_lamports()? -= treasury_amount;
-                **ctx.accounts.treasury.to_account_info().try_borrow_mut_lamports()? += treasury_amount;
+            // House wins: give all escrowed funds to treasury
+            if transferable_amount > 0 {
+                **ctx.accounts.game_session.to_account_info().try_borrow_mut_lamports()? -= transferable_amount;
+                **ctx.accounts.treasury.to_account_info().try_borrow_mut_lamports()? += transferable_amount;
             }
-        }
+            0 // Player gets nothing
+        };
 
         // Update game session data after transfers are complete
         let game_session = &mut ctx.accounts.game_session;
@@ -410,22 +430,25 @@ pub struct Initialize<'info> {
 pub struct CreateGame<'info> {
     #[account(mut)]
     pub player: Signer<'info>,
-    
+
+    #[account(mut)]
+    pub server: Signer<'info>,
+
     #[account(
         seeds = [b"game_state"],
         bump,
     )]
     pub game_state: Account<'info, GameState>,
-    
+
     #[account(
         init,
-        payer = player,
+        payer = server,
         space = 8 + 4 + 64 + 32 + 8 + 8 + 1 + 8 + 1 + 8 + 8, // discriminator + game_id + player + amounts + game_type + status + timestamps
         seeds = [b"game_session", game_id.as_bytes()],
         bump,
     )]
     pub game_session: Account<'info, GameSession>,
-    
+
     pub system_program: Program<'info, System>,
 }
 

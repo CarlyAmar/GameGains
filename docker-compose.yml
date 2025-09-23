@@ -7,6 +7,8 @@ services:
             dockerfile: Dockerfile
         volumes:
             - ./frontend:/gamegains/frontend
+        environment:
+            - VITE_SOLANA_NETWORK=${SOLANA_NETWORK:-local}
 
     backend:
         ports:
@@ -26,6 +28,7 @@ services:
             - ./keys/server.env
         environment:
             - GAMEGAINS_TREASURY_WALLET=EeSDkFN4G8Rjn1vdg8JvJj7ybNvUW47amSt6uJgPZfrr
+            - SOLANA_NETWORK=${SOLANA_NETWORK:-local}
         depends_on:
             - contracts
         command: ["/gamegains/backend/wait-for-contract.sh"]
@@ -43,6 +46,9 @@ services:
             - "8899:8899"
             - "8900:8900"
             - "9900:9900"
+        environment:
+            - SOLANA_NETWORK=${SOLANA_NETWORK:-local}
+            - GAMING_WALLET_TO_FUND=EEgPXGyBFDdykvjJvnZcP1e9AobbbkHtiTJ6vbrtsyTh
         command: ["/gamegains/contracts/startup.sh"]
         working_dir: /gamegains/contracts
 

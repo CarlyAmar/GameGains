@@ -6,6 +6,7 @@ This script should be run once to set up the contract state.
 
 import os
 import sys
+import time
 import django
 
 # Add the backend directory to Python path
@@ -57,27 +58,39 @@ def main():
         print(f"   Treasury: {contract.treasury_pubkey}")
         print(f"   Game State PDA: {contract.game_state_pda}")
         
-        # Check if contract is already initialized
+        # Check if contract is already initialized with retries
         print("\n🔍 Checking if contract is already initialized...")
-        try:
-            # Try to fetch the game state account
-            game_state_info = contract.connection.get_account_info(contract.game_state_pda)
-            if game_state_info.value is not None:
-                print("✅ Contract is already initialized, skipping initialization")
-                success = True
-                init_data = {
-                    'transaction': 'already_initialized',
-                    'authority': str(authority_keypair.pubkey()),
-                    'treasury': str(contract.treasury_pubkey),
-                    'game_state_pda': str(contract.game_state_pda)
-                }
-            else:
-                print("📝 Contract not initialized, proceeding with initialization...")
-                success, error, init_data = contract.initialize_contract(authority_keypair)
-        except Exception as e:
-            print(f"🔍 Could not check initialization status: {e}")
-            print("📝 Proceeding with initialization...")
-            success, error, init_data = contract.initialize_contract(authority_keypair)
+        max_retries = 5
+        retry_delay = 3
+
+        for attempt in range(max_retries):
+            try:
+                print(f"   Attempt {attempt + 1}/{max_retries}...")
+                # Try to fetch the game state account
+                game_state_info = contract.connection.get_account_info(contract.game_state_pda)
+                if game_state_info.value is not None:
+                    print("✅ Contract is already initialized, skipping initialization")
+                    success = True
+                    init_data = {
+                        'transaction': 'already_initialized',
+                        'authority': str(authority_keypair.pubkey()),
+                        'treasury': str(contract.treasury_pubkey),
+                        'game_state_pda': str(contract.game_state_pda)
+                    }
+                    break
+                else:
+                    print("📝 Contract not initialized, proceeding with initialization...")
+                    success, error, init_data = contract.initialize_contract(authority_keypair)
+                    break
+            except Exception as e:
+                print(f"🔍 Attempt {attempt + 1} failed: {e}")
+                if attempt < max_retries - 1:
+                    print(f"   Retrying in {retry_delay} seconds...")
+                    time.sleep(retry_delay)
+                else:
+                    print("📝 All attempts failed, proceeding with initialization...")
+                    success, error, init_data = contract.initialize_contract(authority_keypair)
+                    break
         
         if success:
             print("✅ CONTRACT INITIALIZED SUCCESSFULLY!")
