@@ -49,6 +49,7 @@ services:
         environment:
             - SOLANA_NETWORK=${SOLANA_NETWORK:-local}
             - GAMING_WALLET_TO_FUND=EEgPXGyBFDdykvjJvnZcP1e9AobbbkHtiTJ6vbrtsyTh
+            - FORCE_REDEPLOY=${FORCE_REDEPLOY:-false}
         command: ["/gamegains/contracts/startup.sh"]
         working_dir: /gamegains/contracts
 

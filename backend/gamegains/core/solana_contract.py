@@ -604,12 +604,26 @@ class SolanaGameContract:
             if server_balance < required_balance:
                 return False, f"Server insufficient balance: have {server_balance}, need {required_balance}"
             
+            # Check if the game session PDA exists, if not, ensure minimum funding for account creation
+            try:
+                account_info = self.connection.get_account_info(game_session_pda)
+                pda_exists = account_info.value is not None
+            except Exception:
+                pda_exists = False
+
+            if not pda_exists:
+                # Get minimum balance required for rent exemption
+                min_balance = self.connection.get_minimum_balance_for_rent_exemption(0).value
+                # Ensure we fund at least the minimum balance
+                funding_amount = max(funding_amount, min_balance)
+                logger.info(f"💡 Game session PDA doesn't exist, ensuring minimum funding: {funding_amount} lamports")
+
             # Create transfer instruction from server to game session
             from solders.system_program import transfer, TransferParams
             from solders.message import Message
             from solders.transaction import Transaction
             from solana.rpc.types import TxOpts
-            
+
             transfer_ix = transfer(
                 TransferParams(
                     from_pubkey=self.server_keypair.pubkey(),

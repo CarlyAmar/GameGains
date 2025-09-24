@@ -60,8 +60,8 @@ def main():
         
         # Check if contract is already initialized with retries
         print("\n🔍 Checking if contract is already initialized...")
-        max_retries = 5
-        retry_delay = 3
+        max_retries = 10
+        retry_delay = 5
 
         for attempt in range(max_retries):
             try:
@@ -83,7 +83,21 @@ def main():
                     success, error, init_data = contract.initialize_contract(authority_keypair)
                     break
             except Exception as e:
-                print(f"🔍 Attempt {attempt + 1} failed: {e}")
+                error_msg = str(e)
+                print(f"🔍 Attempt {attempt + 1} failed: {error_msg}")
+
+                # Check for specific program not found error
+                if "program that does not exist" in error_msg or "ProgramAccountNotFound" in error_msg:
+                    print("   ⚠️  Contract program not found on blockchain yet")
+                    if attempt < max_retries - 1:
+                        print(f"   Waiting {retry_delay} seconds for program to become available...")
+                        time.sleep(retry_delay)
+                        continue
+                    else:
+                        print("   ❌ Program still not found after all retries")
+                        print("   This indicates the contract deployment may have failed")
+                        return 1
+
                 if attempt < max_retries - 1:
                     print(f"   Retrying in {retry_delay} seconds...")
                     time.sleep(retry_delay)

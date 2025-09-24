@@ -5,6 +5,12 @@ import Button from './ui/Button';
 import Card from './ui/Card';
 import { ArrowRightLeft, Wallet, Shield } from 'lucide-react';
 
+// Configuration constants
+const NETWORK_PROPAGATION_DELAY = 3000; // 3 seconds
+const BALANCE_CHECK_DELAY = 2000; // 2 seconds
+const MAX_TRANSACTION_RETRIES = 3;
+const MIN_FEE_BUFFER = 0.001; // SOL to leave for fees
+
 interface TransferToGamingWalletProps {
   onSuccess?: (amount: number) => void;
   onClose?: () => void;
@@ -22,7 +28,7 @@ const TransferToGamingWallet: React.FC<TransferToGamingWalletProps> = ({
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const maxTransfer = Math.max(0, (wallet?.balance || 0) - 0.001); // Leave 0.001 SOL for fees
+  const maxTransfer = Math.max(0, (wallet?.balance || 0) - MIN_FEE_BUFFER);
 
   const handleTransfer = async (retryCount = 0) => {
     if (!wallet?.connected || !wallet.walletAdapter || !user?.gaming_wallet) {
@@ -43,6 +49,7 @@ const TransferToGamingWallet: React.FC<TransferToGamingWalletProps> = ({
       const rpcUrl = import.meta.env.VITE_SOLANA_NETWORK === 'local'
         ? 'http://localhost:8899'
         : 'https://api.devnet.solana.com';
+      console.log(`Using RPC URL: ${rpcUrl}`);
       const connection = new Connection(rpcUrl, 'confirmed');
       
       // Create transfer transaction
@@ -50,37 +57,116 @@ const TransferToGamingWallet: React.FC<TransferToGamingWalletProps> = ({
       const toPubkey = new PublicKey(user.gaming_wallet);
       const lamports = Math.floor(transferAmount * 1_000_000_000); // Convert SOL to lamports
 
-      const transaction = new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey,
-          toPubkey,
-          lamports,
-        })
-      );
+      // Check if the gaming wallet account exists
+      let accountExists = false;
+      try {
+        const accountInfo = await connection.getAccountInfo(toPubkey);
+        accountExists = accountInfo !== null;
+        console.log(`Gaming wallet account exists: ${accountExists}`);
+      } catch (err) {
+        console.log('Could not check account info, assuming account does not exist');
+      }
+
+      const transaction = new Transaction();
+
+      if (!accountExists) {
+        // For new accounts, ensure we send enough to make account rent-exempt
+        const minBalance = await connection.getMinimumBalanceForRentExemption(0);
+        const actualLamports = Math.max(lamports, minBalance);
+
+        console.log(`Creating new gaming wallet account with ${actualLamports} lamports (min: ${minBalance})`);
+
+        transaction.add(
+          SystemProgram.transfer({
+            fromPubkey,
+            toPubkey,
+            lamports: actualLamports,
+          })
+        );
+
+        // Update transfer amount if we had to increase it for rent exemption
+        if (actualLamports > lamports) {
+          setSuccess(`Creating gaming wallet account (minimum ${(actualLamports / 1_000_000_000).toFixed(6)} SOL required)...`);
+        } else {
+          setSuccess('Creating gaming wallet account...');
+        }
+      } else {
+        // Account exists, normal transfer
+        console.log(`Transferring ${lamports} lamports to existing gaming wallet`);
+        transaction.add(
+          SystemProgram.transfer({
+            fromPubkey,
+            toPubkey,
+            lamports,
+          })
+        );
+      }
 
       // Get recent blockhash with proper commitment
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed');
       transaction.recentBlockhash = blockhash;
       transaction.feePayer = fromPubkey;
 
-      // Sign transaction
+      // Sign and send transaction
+      setSuccess('Signing transaction...');
       const signedTransaction = await wallet.walletAdapter.signTransaction(transaction);
-      
-      // Send transaction with proper commitment
+
       setSuccess('Sending transaction...');
+      console.log(`Sending transaction for ${accountExists ? 'existing' : 'new'} account`);
+
       const signature = await connection.sendRawTransaction(signedTransaction.serialize(), {
-        skipPreflight: false,
+        skipPreflight: !accountExists,
         preflightCommitment: 'confirmed',
+        maxRetries: MAX_TRANSACTION_RETRIES,
       });
 
-      // Wait for confirmation with timeout
+      // Wait for confirmation with a more generous timeout
       setSuccess('Transaction sent. Waiting for confirmation...');
-      
-      const confirmation = await connection.confirmTransaction({
-        signature,
-        blockhash,
-        lastValidBlockHeight,
-      }, 'confirmed');
+
+      try {
+        // Use a simpler confirmation strategy
+        await connection.confirmTransaction({
+          signature,
+          blockhash,
+          lastValidBlockHeight,
+        }, 'confirmed');
+        console.log('Transaction confirmed successfully');
+      } catch (confirmError: any) {
+        console.log('Confirmation error, verifying transaction status:', confirmError.message);
+
+        // Check both transaction status and balance as fallback
+        setSuccess('Verifying transaction status...');
+        await new Promise(resolve => setTimeout(resolve, NETWORK_PROPAGATION_DELAY));
+
+        try {
+          // First, check if the transaction was actually processed
+          const txStatus = await connection.getSignatureStatus(signature);
+          console.log('Transaction status:', txStatus.value);
+
+          if (txStatus.value?.confirmationStatus) {
+            // Transaction was processed, check if it succeeded
+            if (txStatus.value.err) {
+              throw new Error(`Transaction failed: ${JSON.stringify(txStatus.value.err)}`);
+            }
+            console.log('Transaction confirmed with status:', txStatus.value.confirmationStatus);
+            setSuccess('Transaction verified! Continuing...');
+          } else {
+            // Transaction status unknown, check balance as final fallback
+            const newBalance = await connection.getBalance(toPubkey);
+            console.log(`Gaming wallet balance after transaction: ${newBalance} lamports`);
+
+            if (newBalance > 0) {
+              console.log('Gaming wallet has balance, assuming transaction succeeded');
+              setSuccess('Transaction appears to have succeeded! Continuing...');
+            } else {
+              throw new Error('Transaction status unclear and gaming wallet has no balance. Please try again.');
+            }
+          }
+        } catch (statusError) {
+          console.error('Could not verify transaction:', statusError);
+          throw new Error('Unable to verify transaction success. Please check your gaming wallet balance manually.');
+        }
+      }
 
       // Verify the transfer with backend
       const verified = await verifyTransferToGamingWallet(signature, transferAmount);
@@ -89,7 +175,7 @@ const TransferToGamingWallet: React.FC<TransferToGamingWalletProps> = ({
         setSuccess(`Transfer verified! Fetching updated balance from network...`);
         
         // Wait a moment for the Solana network to propagate the balance change
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        await new Promise(resolve => setTimeout(resolve, BALANCE_CHECK_DELAY));
         
         // Double-check by getting balance directly from network
         const networkBalance = await getGamingWalletBalanceFromNetwork();
@@ -129,6 +215,8 @@ const TransferToGamingWallet: React.FC<TransferToGamingWalletProps> = ({
             }
           } else if (err.message.includes('insufficient')) {
             setError('Insufficient balance for transaction including fees.');
+          } else if (err.message.includes('Attempt to debit an account but found no record of a prior credit')) {
+            setError('Gaming wallet account does not exist on-chain. This should have been handled automatically. Please try again.');
           } else {
             setError(`Transaction failed: ${err.message}`);
           }
@@ -252,7 +340,7 @@ const TransferToGamingWallet: React.FC<TransferToGamingWalletProps> = ({
       {/* Action Buttons */}
       <div className="flex space-x-4">
         <Button
-          onClick={handleTransfer}
+          onClick={() => handleTransfer()}
           disabled={isTransferring || !wallet?.connected || transferAmount <= 0 || transferAmount > maxTransfer}
           className="flex-1"
           icon={<ArrowRightLeft className="w-4 h-4" />}
