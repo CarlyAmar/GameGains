@@ -95,6 +95,9 @@ interface UnifiedAuthProvider extends UnifiedAuthState {
     verifyTransferToGamingWallet: (signature: string, amount: number) => Promise<boolean>;
     cashOutFromGamingWallet: (amount: number, destinationWallet?: string) => Promise<boolean>;
     refreshGamingWalletInfo: () => Promise<void>;
+
+    // Personal wallet methods
+    refreshPersonalWallet: () => Promise<void>;
     
     // Error handling
     clearError: () => void;
@@ -1188,27 +1191,48 @@ export const UnifiedAuthProvider: React.FC<{
 
         try {
             const response = await axios.get(`${API_BASE_URL}/auth/gaming-wallet/info/`);
-            
+
             if (response.data.status === 200) {
                 const gamingWallet = response.data.gaming_wallet;
-                
+
                 // Update user state with gaming wallet info
                 if (authState.user) {
                     updateAuthState({
-                        user: { 
-                            ...authState.user, 
+                        user: {
+                            ...authState.user,
                             gaming_wallet: gamingWallet.address,
                             gaming_balance: gamingWallet.cached_balance_sol
                         }
                     });
                 }
-                
+
                 console.log('✅ Gaming wallet info refreshed');
             }
         } catch (error: any) {
             console.error('Failed to refresh gaming wallet info:', error);
         }
     }, [authState.token, authState.user, updateAuthState]);
+
+    const refreshPersonalWallet = useCallback(async (): Promise<void> => {
+        if (!connection.current || !authState.wallet?.publicKey || !authState.wallet?.connected) {
+            console.warn('Cannot refresh personal wallet: no connection or wallet not connected');
+            return;
+        }
+
+        try {
+            console.log('🔄 Refreshing personal wallet balance...');
+            const balance = await getBalance(connection.current, authState.wallet.publicKey);
+
+            // Update wallet state with fresh balance
+            updateAuthState({
+                wallet: authState.wallet ? { ...authState.wallet, balance } : null
+            });
+
+            console.log('✅ Personal wallet balance refreshed:', balance, 'SOL');
+        } catch (error: any) {
+            console.error('❌ Failed to refresh personal wallet:', error);
+        }
+    }, [connection, authState.wallet, updateAuthState]);
 
     /**
      * Utility Methods
@@ -1266,6 +1290,9 @@ export const UnifiedAuthProvider: React.FC<{
         verifyTransferToGamingWallet,
         cashOutFromGamingWallet,
         refreshGamingWalletInfo,
+
+        // Personal wallet methods
+        refreshPersonalWallet,
         
         // Utility methods
         refreshProfile,

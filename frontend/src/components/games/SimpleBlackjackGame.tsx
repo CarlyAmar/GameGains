@@ -77,15 +77,21 @@ interface GameState {
 const SimpleBlackjackGame: React.FC = () => {
   const api_base = 'http://127.0.0.1:8000/api';
   const { wallet, isLoggedIn, user, getGamingWalletBalance } = useUnifiedAuth();
-  
+
+  // Game configuration
+  const MIN_BET = 0.01; // 0.01 SOL minimum bet for blackjack
+
   // Extract wallet properties
   const connected = wallet?.connected || false;
   const balance = wallet?.balance || 0;
   const publicKey = wallet?.publicKey || null;
   const walletAdapter = wallet?.walletAdapter || null;
-  
+
   // Gaming wallet balance
   const gamingBalance = user?.gaming_balance || 0;
+
+  // Can play logic: either wallet connected OR gaming wallet has sufficient funds
+  const canPlay = isLoggedIn && (connected || gamingBalance >= MIN_BET);
   
   // Solana contract integration
   const [solanaContract, setSolanaContract] = useState<SolanaGameContract | null>(null);
@@ -239,11 +245,16 @@ const SimpleBlackjackGame: React.FC = () => {
     loadGameState();
   }, [gameID, connected]);
   
-  const [betAmount, setBetAmount] = useState(0.1);
+  const [betAmount, setBetAmount] = useState(MIN_BET);
  
   const createGame = async (): Promise<void> => {
     if (!isLoggedIn || !user) {
       alert("Please log in to play");
+      return;
+    }
+
+    if (betAmount < MIN_BET) {
+      alert(`Minimum bet is ${MIN_BET} SOL`);
       return;
     }
 
@@ -444,7 +455,7 @@ const SimpleBlackjackGame: React.FC = () => {
   };
 
   const resetGame = () => {
-    setBetAmount(0.1);
+    setBetAmount(MIN_BET);
     setGameID(null);
     setGameStateBJ({
       player_hand: [],
@@ -532,12 +543,15 @@ const SimpleBlackjackGame: React.FC = () => {
                 {gameID === null && (
                   <Button
                     onClick={createGame}
-                    disabled={!connected || isCreatingGame}
+                    disabled={!canPlay || isCreatingGame}
                     className="w-full"
                     icon={isCreatingGame ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
                   >
                     {isCreatingGame ? 'Creating Game...' :
-                     connected ? 'Deal Cards' : 'Connect Wallet'}
+                     canPlay ? 'Deal Cards' :
+                     !isLoggedIn ? 'Login to Play' :
+                     gamingBalance < MIN_BET ? 'Add Funds to Play' :
+                     'Connect Wallet'}
                   </Button>
                 )}
 
@@ -644,7 +658,7 @@ const SimpleBlackjackGame: React.FC = () => {
                   value={betAmount}
                   onChange={(e) => setBetAmount(parseFloat(e.target.value) || 0)}
                   step="0.01"
-                  min="0.01"
+                  min={MIN_BET}
                   max={gamingBalance}
                   disabled={gameID !== null || isCreatingGame || isProcessingAction}
                   className="flex-1 px-3 py-2 bg-gray-800 border border-gray-600 rounded-lg text-white disabled:opacity-50"
@@ -652,6 +666,13 @@ const SimpleBlackjackGame: React.FC = () => {
                 <span className="text-gray-400">SOL</span>
               </div>
               <div className="flex gap-2 mt-2">
+                <button
+                  onClick={() => setBetAmount(MIN_BET)}
+                  disabled={gameID !== null || isCreatingGame || isProcessingAction}
+                  className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50"
+                >
+                  {MIN_BET}
+                </button>
                 <button
                   onClick={() => setBetAmount(0.1)}
                   disabled={gameID !== null || isCreatingGame || isProcessingAction}

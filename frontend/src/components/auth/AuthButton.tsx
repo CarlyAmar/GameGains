@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, LogIn, LogOut, Wallet, Link as LinkIcon, ChevronDown, ArrowRightLeft, ArrowDownLeft, Copy, Check } from 'lucide-react';
+import { User, LogIn, LogOut, Wallet, Link as LinkIcon, ChevronDown, ArrowRightLeft, ArrowDownLeft, Copy, Check, RotateCcw } from 'lucide-react';
 import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import { ColorTokens } from '../../styles/tokens';
 import Button from '../ui/Button';
@@ -9,7 +9,7 @@ import TransferToGamingWallet from '../TransferToGamingWallet';
 import CashOutFromGamingWallet from '../CashOutFromGamingWallet';
 
 const AuthButton: React.FC = () => {
-  const { isLoggedIn, user, logout, isFullyAuthenticated, wallet } = useUnifiedAuth();
+  const { isLoggedIn, user, logout, isFullyAuthenticated, wallet, getGamingWalletBalanceFromNetwork, refreshPersonalWallet } = useUnifiedAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [showAutoLinkNotification, setShowAutoLinkNotification] = useState(false);
@@ -17,6 +17,8 @@ const AuthButton: React.FC = () => {
   const [showCashOut, setShowCashOut] = useState(false);
   const [copiedGaming, setCopiedGaming] = useState(false);
   const [copiedPersonal, setCopiedPersonal] = useState(false);
+  const [isRefreshingGaming, setIsRefreshingGaming] = useState(false);
+  const [isRefreshingPersonal, setIsRefreshingPersonal] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown when clicking outside
@@ -71,6 +73,28 @@ const AuthButton: React.FC = () => {
 
   const handleCashOut = () => {
     setShowCashOut(true);
+  };
+
+  const refreshGamingWallet = async () => {
+    setIsRefreshingGaming(true);
+    try {
+      await getGamingWalletBalanceFromNetwork();
+    } catch (error) {
+      console.error('Failed to refresh gaming wallet:', error);
+    } finally {
+      setIsRefreshingGaming(false);
+    }
+  };
+
+  const handleRefreshPersonalWallet = async () => {
+    setIsRefreshingPersonal(true);
+    try {
+      await refreshPersonalWallet();
+    } catch (error) {
+      console.error('Failed to refresh personal wallet:', error);
+    } finally {
+      setIsRefreshingPersonal(false);
+    }
   };
 
   // If user is logged in, show user profile dropdown
@@ -145,11 +169,21 @@ const AuthButton: React.FC = () => {
                       bg-[${ColorTokens.bgTertiary}] rounded-lg p-3
                       border border-[${ColorTokens.overlayLight}]
                     `}>
-                      <div className="flex items-center space-x-2 mb-2">
-                        <Wallet className={`w-4 h-4 text-[${ColorTokens.accentPrimary}]`} />
-                        <span className={`text-xs font-medium text-[${ColorTokens.textSecondary}]`}>
-                          Gaming Wallet
-                        </span>
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center space-x-2">
+                          <Wallet className={`w-4 h-4 text-[${ColorTokens.accentPrimary}]`} />
+                          <span className={`text-xs font-medium text-[${ColorTokens.textSecondary}]`}>
+                            Gaming Wallet
+                          </span>
+                        </div>
+                        <button
+                          onClick={refreshGamingWallet}
+                          disabled={isRefreshingGaming}
+                          className="p-1 hover:bg-gray-600 rounded transition-colors disabled:opacity-50"
+                          title="Refresh gaming wallet balance"
+                        >
+                          <RotateCcw className={`w-3 h-3 text-gray-400 hover:text-white ${isRefreshingGaming ? 'animate-spin' : ''}`} />
+                        </button>
                       </div>
                       <div className={`text-lg font-bold text-[${ColorTokens.accentPrimary}]`}>
                         {user.gaming_balance?.toFixed(4) || '0.0000'} SOL
@@ -180,11 +214,21 @@ const AuthButton: React.FC = () => {
                       border border-[${ColorTokens.overlayLight}]
                       ${!wallet?.connected ? 'opacity-50' : ''}
                     `}>
-                      <div className="flex items-center space-x-2 mb-2">
-                        <Wallet className={`w-4 h-4 ${wallet?.connected ? 'text-green-400' : 'text-gray-500'}`} />
-                        <span className={`text-xs font-medium text-[${ColorTokens.textSecondary}]`}>
-                          Personal Wallet
-                        </span>
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center space-x-2">
+                          <Wallet className={`w-4 h-4 ${wallet?.connected ? 'text-green-400' : 'text-gray-500'}`} />
+                          <span className={`text-xs font-medium text-[${ColorTokens.textSecondary}]`}>
+                            Personal Wallet
+                          </span>
+                        </div>
+                        <button
+                          onClick={handleRefreshPersonalWallet}
+                          disabled={!wallet?.connected || isRefreshingPersonal}
+                          className="p-1 hover:bg-gray-600 rounded transition-colors disabled:opacity-50"
+                          title={!wallet?.connected ? "Connect wallet to refresh" : "Refresh personal wallet balance"}
+                        >
+                          <RotateCcw className={`w-3 h-3 text-gray-400 hover:text-white ${isRefreshingPersonal ? 'animate-spin' : ''}`} />
+                        </button>
                       </div>
                       <div className={`text-lg font-bold ${wallet?.connected ? 'text-green-400' : 'text-gray-500'}`}>
                         {wallet?.connected ? (wallet?.balance?.toFixed(4) || '0.0000') : '---.----'} SOL

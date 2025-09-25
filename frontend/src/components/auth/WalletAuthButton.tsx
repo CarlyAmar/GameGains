@@ -303,19 +303,6 @@ const WalletAuthButton: React.FC<WalletAuthButtonProps> = ({ mode, onSuccess }) 
         </span>
       </div>
 
-      { wallet?.connected && wallet.publicKey && (
-        <div className="text-right">
-          <div className={`
-            text-lg font-bold text-[${ColorTokens.accentPrimary}]
-            font-[${TypographyTokens.bodySmall}]
-          `}>
-            {wallet.balance.toFixed(4)} SOL
-          </div>
-          <div className={`text-xs text-[${ColorTokens.textTertiary}]`}>
-            Available Balance
-          </div>
-        </div>  
-      )}
 
       {/* Wallet Selector Modal */}
       {showWalletSelector && (
