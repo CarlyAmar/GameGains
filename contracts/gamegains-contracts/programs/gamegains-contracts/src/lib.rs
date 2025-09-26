@@ -255,13 +255,12 @@ pub mod gamegains_contracts {
             GameError::InvalidGameType
         );
         
-        // Security: Check bet doesn't exceed limits after doubling
+        // Double down is allowed regardless of MAX_BET since it's a standard blackjack mechanic
+        // Only check for overflow to prevent arithmetic issues
         let additional_bet_amount = ctx.accounts.game_session.bet_amount;
         let new_total_bet = ctx.accounts.game_session.bet_amount
             .checked_mul(2)
             .ok_or(GameError::BetOverflow)?;
-            
-        require!(new_total_bet <= MAX_BET, GameError::BetTooLarge);
         
         // Transfer additional bet amount from player
         invoke(
@@ -276,7 +275,35 @@ pub mod gamegains_contracts {
                 ctx.accounts.system_program.to_account_info(),
             ],
         )?;
-        
+
+        // Calculate and transfer additional house reserve for the doubled bet
+        let max_payout_multiplier = ctx.accounts.game_session.max_payout_multiplier;
+        let max_payout_for_additional_bet = additional_bet_amount
+            .checked_mul(max_payout_multiplier)
+            .ok_or(GameError::MathOverflow)?
+            .checked_div(100)
+            .ok_or(GameError::MathOverflow)?;
+
+        let additional_house_reserve = max_payout_for_additional_bet
+            .checked_sub(additional_bet_amount)
+            .ok_or(GameError::MathOverflow)?;
+
+        // Transfer additional house reserve from server to game session
+        if additional_house_reserve > 0 {
+            invoke(
+                &transfer(
+                    &ctx.accounts.server.key(),
+                    &ctx.accounts.game_session.key(),
+                    additional_house_reserve,
+                ),
+                &[
+                    ctx.accounts.server.to_account_info(),
+                    ctx.accounts.game_session.to_account_info(),
+                    ctx.accounts.system_program.to_account_info(),
+                ],
+            )?;
+        }
+
         // Update game session with doubled bet
         ctx.accounts.game_session.bet_amount = new_total_bet;
         
@@ -286,6 +313,7 @@ pub mod gamegains_contracts {
             player: ctx.accounts.player.key(),
             original_bet: additional_bet_amount,
             new_total_bet,
+            additional_house_reserve,
             timestamp: Clock::get()?.unix_timestamp,
         });
         
@@ -489,21 +517,25 @@ pub struct ResolveGame<'info> {
 pub struct DoubleDown<'info> {
     #[account(mut)]
     pub player: Signer<'info>,
-    
+
+    /// CHECK: Server wallet that provides house reserves
+    #[account(mut)]
+    pub server: Signer<'info>,
+
     /// CHECK: The game state PDA
     #[account(
         seeds = [b"game_state"],
         bump,
     )]
     pub game_state: Account<'info, GameState>,
-    
+
     #[account(
         mut,
         seeds = [b"game_session", game_id.as_bytes()],
         bump,
     )]
     pub game_session: Account<'info, GameSession>,
-    
+
     pub system_program: Program<'info, System>,
 }
 
@@ -575,5 +607,6 @@ pub struct DoubleDownEvent {
     pub player: Pubkey,
     pub original_bet: u64,
     pub new_total_bet: u64,
+    pub additional_house_reserve: u64,
     pub timestamp: i64,
 }

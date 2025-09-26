@@ -486,6 +486,7 @@ def play_blackjack(request, game_id):
             # Check FRESH gaming wallet balance for double down
             try:
                 # Get live balance directly from Solana network
+                from solders.pubkey import Pubkey
                 import os
                 network = os.getenv('SOLANA_NETWORK', 'local')
                 if network == 'devnet':
@@ -503,13 +504,14 @@ def play_blackjack(request, game_id):
                 return Response({"status": 500, "error": "Failed to retrieve gaming wallet balance."})
 
             # Account for transaction fees for double down
-            double_down_fee_sol = 0.000010
+            from decimal import Decimal
+            double_down_fee_sol = Decimal('0.000010')
             required_balance_double = bj.bet + double_down_fee_sol
 
-            if gaming_balance_sol < required_balance_double:
+            if Decimal(str(gaming_balance_sol)) < required_balance_double:
                 return Response({
                     "status": 400,
-                    "error": f"Insufficient gaming wallet balance for double down. Need {required_balance_double:.6f} SOL (includes {double_down_fee_sol:.6f} SOL for fees)."
+                    "error": f"Insufficient gaming wallet balance for double down. Need {float(required_balance_double):.6f} SOL (includes {float(double_down_fee_sol):.6f} SOL for fees)."
                 })
 
             # Execute double down on smart contract

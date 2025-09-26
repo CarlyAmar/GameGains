@@ -8,6 +8,7 @@ import logging
 import os
 from typing import Optional, Tuple, Dict, Any
 from dataclasses import dataclass
+from decimal import Decimal
 from solana.rpc.api import Client
 from solana.rpc.types import TxOpts
 from solders.transaction import Transaction
@@ -619,10 +620,6 @@ class SolanaGameContract:
                 logger.info(f"💡 Game session PDA doesn't exist, ensuring minimum funding: {funding_amount} lamports")
 
             # Create transfer instruction from server to game session
-            from solders.system_program import transfer, TransferParams
-            from solders.message import Message
-            from solders.transaction import Transaction
-            from solana.rpc.types import TxOpts
 
             transfer_ix = transfer(
                 TransferParams(
@@ -699,8 +696,11 @@ class SolanaGameContract:
 
             transaction = Transaction.new_unsigned(message)
 
-            # Sign transaction
-            transaction.sign([player_keypair], recent_blockhash)
+            # Get server keypair for house reserve
+            server_keypair = get_anchor_client().server_keypair
+
+            # Sign transaction with both player and server
+            transaction.sign([player_keypair, server_keypair], recent_blockhash)
 
             result = self.connection.send_transaction(
                 transaction,

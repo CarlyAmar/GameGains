@@ -398,7 +398,28 @@ const SimpleBlackjackGame: React.FC = () => {
   }
 
   const canDoubleDown = () => {
-    return gameStateBJ.hits === 0 && !gameStateBJ.doubledown && betAmount * 2 <= gamingBalance && !gameStateBJ.finished;
+    // Can double down if:
+    // 1. Haven't hit yet (only on initial 2 cards)
+    // 2. Haven't already doubled down
+    // 3. Game isn't finished
+    // 4. Have sufficient balance (gaming wallet has enough for double bet)
+    // 5. Can play (either wallet connected or gaming wallet funded)
+    const checks = {
+      noHits: gameStateBJ.hits === 0,
+      notDoubled: !gameStateBJ.doubledown,
+      notFinished: !gameStateBJ.finished,
+      hasBalance: betAmount * 2 <= gamingBalance,
+      canPlayGame: canPlay
+    };
+
+    const result = checks.noHits && checks.notDoubled && checks.notFinished && checks.hasBalance && checks.canPlayGame;
+
+    // Debug logging
+    if (!result) {
+      console.log('canDoubleDown failed checks:', checks);
+    }
+
+    return result;
   }
 
   const getSuitIcon = (suit: string, className: string = 'w-4 h-4') => {
@@ -413,14 +434,23 @@ const SimpleBlackjackGame: React.FC = () => {
   };
 
   const send_action = (action: string) => {
+    console.log(`send_action called with: ${action}`);
+
     if (action !== 'hit' && action !== 'stand' && action !== 'double_down') {
       console.error(`Invalid action: ${action}`);
       return;
     }
 
+    if (!gameID) {
+      console.error('No game ID available for action');
+      return;
+    }
+
+    console.log(`Setting processing state for ${action}...`);
     setIsProcessingAction(true);
     setLoadingAction(action);
 
+    console.log(`Making API request for ${action} to game ${gameID}`);
     axios.post(`${api_base}/blackjack/${gameID}/`, {
       action: action,
     }, {
@@ -428,6 +458,15 @@ const SimpleBlackjackGame: React.FC = () => {
         'Authorization': `Token ${localStorage.getItem('auth_token')}`
       }
     }).then(response => {
+      console.log(`${action} action response:`, response.data);
+
+      // Check if backend returned an error in the response
+      if (response.data.error || response.data.status >= 400) {
+        console.error(`Backend error for ${action}:`, response.data);
+        alert(`Failed to ${action}: ${response.data.error || 'Unknown server error'}`);
+        return;
+      }
+
       loadGameState();
       // Refresh gaming wallet balance after action (especially when game finishes)
       if (isLoggedIn) {
@@ -435,8 +474,10 @@ const SimpleBlackjackGame: React.FC = () => {
       }
     }).catch(error => {
       console.error(`Error ${action}ing:`, error);
+      console.error('Error details:', error.response?.data || error.message);
       alert(`Failed to ${action}. Please try again.`);
     }).finally(() => {
+      console.log(`${action} action completed, clearing processing state`);
       setIsProcessingAction(false);
       setLoadingAction(null);
     })
@@ -451,6 +492,22 @@ const SimpleBlackjackGame: React.FC = () => {
   };
 
   const double = () => {
+    console.log('Double down clicked:', {
+      canDoubleDown: canDoubleDown(),
+      betAmount,
+      gamingBalance,
+      doubleDownCost: betAmount * 2,
+      gameState: gameStateBJ
+    });
+
+    // Validate double down is allowed
+    if (!canDoubleDown()) {
+      console.error('Double down not allowed - canDoubleDown returned false');
+      alert('Double down is not available at this time');
+      return;
+    }
+
+    console.log('Double down validation passed, sending action...');
     send_action('double_down');
   };
 

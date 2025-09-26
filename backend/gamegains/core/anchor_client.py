@@ -9,9 +9,11 @@ import logging
 from dataclasses import dataclass
 import struct
 from solders.pubkey import Pubkey
+from solders.keypair import Keypair
 from solders.instruction import Instruction, AccountMeta
 from solders.sysvar import INSTRUCTIONS
 import hashlib
+from .server_auth import ServerAuth
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +42,11 @@ class GameGainsAnchorClient:
     def __init__(self):
         self.program_id = Pubkey.from_string("3ecQXNfxCfy4uCWA86XTD2hW4A2E4vmr17iT6pMNG2c1")
         self.idl = self._load_idl()
-        
+
+        # Initialize server authentication and keypair
+        self.server_auth = ServerAuth()
+        self.server_keypair = self._create_server_keypair()
+
         # Extract discriminators from IDL
         self._discriminators = {}
         for instruction in self.idl['instructions']:
@@ -49,7 +55,21 @@ class GameGainsAnchorClient:
             self._discriminators[name] = discriminator
             
         logger.info(f"🎮 Anchor client initialized with {len(self._discriminators)} instructions")
-    
+
+    def _create_server_keypair(self) -> Keypair:
+        """Convert server auth signing key to solders keypair for transaction signing"""
+        # Get the private key bytes from nacl SigningKey (32 bytes)
+        private_key_bytes = bytes(self.server_auth.signing_key.encode())
+
+        # Get the public key bytes from nacl VerifyKey (32 bytes)
+        public_key_bytes = bytes(self.server_auth.signing_key.verify_key.encode())
+
+        # Solders keypair expects 64 bytes: private_key + public_key
+        full_keypair_bytes = private_key_bytes + public_key_bytes
+
+        # Create solders keypair from the combined bytes
+        return Keypair.from_bytes(full_keypair_bytes)
+
     def _load_idl(self) -> Dict[str, Any]:
         """Load the IDL file"""
         idl_path = os.path.join(os.path.dirname(__file__), 'gamegains_contracts_idl.json')
@@ -379,6 +399,7 @@ class GameGainsAnchorClient:
 
         return [
             AccountMeta(player, is_signer=True, is_writable=True),
+            AccountMeta(self.server_keypair.pubkey(), is_signer=True, is_writable=True),
             AccountMeta(game_state_pda, is_signer=False, is_writable=False),
             AccountMeta(game_session_pda, is_signer=False, is_writable=True),
             AccountMeta(system_program, is_signer=False, is_writable=False)
