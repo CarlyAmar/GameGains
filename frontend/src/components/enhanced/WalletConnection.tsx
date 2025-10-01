@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Wallet, ChevronDown, Copy, ExternalLink, LogOut, Shield } from 'lucide-react';
-import { useSecureWallet } from '../../contexts/SecureWalletProvider';
+import { useUnifiedAuth } from '../../contexts/UnifiedAuthProvider';
 import { ColorTokens, TypographyTokens } from '../../styles/tokens';
 import Button from '../ui/Button';
 import Modal from '../ui/Modal';
@@ -18,13 +18,15 @@ interface WalletOption {
 }
 
 const WalletConnection: React.FC = () => {
-  const { 
-    connected: isConnected, 
-    publicKey, 
-    balance,
-    disconnect, 
-    connect 
-  } = useSecureWallet();
+  const {
+    wallet,
+    disconnectWallet,
+    connectWallet
+  } = useUnifiedAuth();
+
+  const isConnected = wallet?.connected;
+  const publicKey = wallet?.publicKey;
+  const balance = wallet?.balance || 0;
   
   const address = publicKey?.toString();
   const network = 'SOL'; // Default to Solana for SecureWalletProvider
@@ -133,7 +135,7 @@ const WalletConnection: React.FC = () => {
         throw new Error(`${wallet.name} wallet not found`);
       }
 
-      await connect(targetWallet);
+      await connectWallet();
       setShowModal(false);
     } catch (error) {
       console.error('Connection failed:', error);
@@ -380,7 +382,7 @@ const WalletConnection: React.FC = () => {
                   fullWidth
                   icon={<LogOut className="w-4 h-4" />}
                   onClick={() => {
-                    disconnect();
+                    disconnectWallet();
                     setShowDropdown(false);
                   }}
                 >

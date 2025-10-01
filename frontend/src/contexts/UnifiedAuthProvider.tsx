@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { Connection, PublicKey, LAMPORTS_PER_SOL } from '@solana/web3.js';
-import { clusterApiUrl } from '@solana/web3.js';
 import axios from 'axios';
 
 /**
@@ -316,8 +315,12 @@ export const UnifiedAuthProvider: React.FC<{
     
     // Initialize connection
     useEffect(() => {
+        const rpcUrl = import.meta.env.VITE_SOLANA_NETWORK === 'local'
+            ? 'http://localhost:8899'
+            : 'https://api.devnet.solana.com';
+
         connection.current = new Connection(
-            clusterApiUrl('devnet'),
+            rpcUrl,
             {
                 commitment: 'confirmed',
                 wsEndpoint: import.meta.env.VITE_SOLANA_WS_URL

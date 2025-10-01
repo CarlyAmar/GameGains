@@ -9,7 +9,7 @@ import TransferToGamingWallet from '../TransferToGamingWallet';
 import CashOutFromGamingWallet from '../CashOutFromGamingWallet';
 
 const AuthButton: React.FC = () => {
-  const { isLoggedIn, user, logout, isFullyAuthenticated, wallet, getGamingWalletBalanceFromNetwork, refreshPersonalWallet } = useUnifiedAuth();
+  const { isLoggedIn, user, logout, isFullyAuthenticated, wallet, getGamingWalletBalanceFromNetwork, refreshPersonalWallet, disconnectWallet } = useUnifiedAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [showAutoLinkNotification, setShowAutoLinkNotification] = useState(false);
@@ -361,65 +361,243 @@ const AuthButton: React.FC = () => {
     );
   }
 
-  // If user is not logged in, show login/signup dropdown
+  // If user is not logged in, show login/signup dropdown or wallet info
   return (
     <div className="relative" ref={dropdownRef}>
-      <Button
-        variant="primary"
-        size="medium"
-        icon={<LogIn className="w-4 h-4" />}
-        onClick={() => setIsOpen(!isOpen)}
-        className="min-w-[120px]"
-      >
-        {isOpen ? 'Close' : 'Login / Sign Up'}
-      </Button>
+      {wallet?.connected ? (
+        // Wallet connected but not logged in - show wallet info like dropdown
+        <button
+          onClick={() => setIsOpen(!isOpen)}
+          className={`
+            flex items-center space-x-3 px-4 py-2
+            bg-[${ColorTokens.bgTertiary}] rounded-lg
+            hover:bg-[${ColorTokens.overlayLight}] transition-colors
+            border border-[${ColorTokens.overlayLight}]
+          `}
+        >
+          {/* Balance Display */}
+          <div className="text-right">
+            <div className={`text-sm font-bold text-[${ColorTokens.accentPrimary}]`}>
+              {(wallet.balance || 0).toFixed(4)} SOL
+            </div>
+            <div className={`text-xs text-[${ColorTokens.textTertiary}]`}>
+              Available Balance
+            </div>
+          </div>
+
+          {/* Wallet Icon */}
+          <div className={`
+            w-8 h-8 bg-gradient-to-r from-[${ColorTokens.accentPrimary}] to-[${ColorTokens.accentSecondary}]
+            rounded-full flex items-center justify-center
+          `}>
+            <Wallet className="w-4 h-4 text-black" />
+          </div>
+
+          <div className="text-left">
+            <div className={`text-sm font-medium text-[${ColorTokens.textPrimary}]`}>
+              {wallet.publicKey?.toString().slice(0, 6)}...{wallet.publicKey?.toString().slice(-4)}
+            </div>
+            <div className={`text-xs text-[${ColorTokens.textTertiary}]`}>
+              SOL Network
+            </div>
+          </div>
+          <ChevronDown className="w-4 h-4 text-gray-400" />
+        </button>
+      ) : (
+        // No wallet connected - show regular login button
+        <Button
+          variant="primary"
+          size="medium"
+          icon={<LogIn className="w-4 h-4" />}
+          onClick={() => setIsOpen(!isOpen)}
+          className="min-w-[120px]"
+        >
+          {isOpen ? 'Close' : 'Login / Sign Up'}
+        </Button>
+      )}
 
       {isOpen && (
         <div className={`
-          absolute right-0 mt-2 w-80 
-          bg-[#1a1a1a] rounded-lg shadow-lg 
+          absolute right-0 mt-2 w-80
+          bg-[#1a1a1a] rounded-lg shadow-lg
           border border-[${ColorTokens.overlayLight}] z-50
         `}>
           <div className="p-4 space-y-4">
-            {/* Header */}
-            <div className="text-center">
-              <h3 className={`text-lg font-bold text-[${ColorTokens.textPrimary}] mb-1`}>
-                {authMode === 'login' ? 'Sign In' : 'Create Account'}
-              </h3>
-              <p className={`text-sm text-[${ColorTokens.textSecondary}]`}>
-                {authMode === 'login' 
-                  ? 'Welcome back! Choose how to sign in.' 
-                  : 'Join GameGains to start playing!'}
-              </p>
-            </div>
+            {wallet?.connected ? (
+              // Wallet connected but not logged in - show balance widget and auth options
+              <>
+                {/* Wallet Balances Widget - same as logged in but gaming wallet disabled */}
+                <div className="space-y-3">
+                  <h4 className={`text-sm font-medium text-[${ColorTokens.textPrimary}] border-b border-[#333] pb-2`}>
+                    Wallet Balances
+                  </h4>
 
-            {/* Username/Password Form */}
-            <div className="space-y-3">
-              <LoginForm
-                mode={authMode}
-                onSuccess={handleAuthSuccess}
-                onSwitchMode={handleSwitchMode}
-                compact={true}
-              />
-            </div>
+                  {/* Balance Display */}
+                  <div className="grid grid-cols-2 gap-3">
+                    {/* Gaming Wallet - Disabled when not logged in */}
+                    <div className={`
+                      bg-[${ColorTokens.bgTertiary}] rounded-lg p-3
+                      border border-[${ColorTokens.overlayLight}]
+                      opacity-50
+                    `}>
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center space-x-2">
+                          <Wallet className="w-4 h-4 text-gray-500" />
+                          <span className={`text-xs font-medium text-[${ColorTokens.textSecondary}]`}>
+                            Gaming Wallet
+                          </span>
+                        </div>
+                        <button
+                          disabled={true}
+                          className="p-1 rounded transition-colors opacity-50 cursor-not-allowed"
+                          title="Sign in to access gaming wallet"
+                        >
+                          <RotateCcw className="w-3 h-3 text-gray-500" />
+                        </button>
+                      </div>
+                      <div className="text-lg font-bold text-gray-500">
+                        ---.---- SOL
+                      </div>
+                      <div className="text-xs text-gray-500 mt-1">
+                        Sign in to access
+                      </div>
+                    </div>
 
-            {/* Divider */}
-            <div className="relative">
-              <div className={`absolute inset-0 flex items-center`}>
-                <div className={`w-full border-t border-[${ColorTokens.overlayLight}]`} />
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className={`bg-[${ColorTokens.bgSecondary}] px-2 text-[${ColorTokens.textTertiary}]`}>
-                  or
-                </span>
-              </div>
-            </div>
+                    {/* Personal Wallet */}
+                    <div className={`
+                      bg-[${ColorTokens.bgTertiary}] rounded-lg p-3
+                      border border-[${ColorTokens.overlayLight}]
+                    `}>
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center space-x-2">
+                          <Wallet className="w-4 h-4 text-green-400" />
+                          <span className={`text-xs font-medium text-[${ColorTokens.textSecondary}]`}>
+                            Personal Wallet
+                          </span>
+                        </div>
+                        <button
+                          onClick={handleRefreshPersonalWallet}
+                          disabled={isRefreshingPersonal}
+                          className="p-1 hover:bg-gray-600 rounded transition-colors disabled:opacity-50"
+                          title="Refresh personal wallet balance"
+                        >
+                          <RotateCcw className={`w-3 h-3 text-gray-400 hover:text-white ${isRefreshingPersonal ? 'animate-spin' : ''}`} />
+                        </button>
+                      </div>
+                      <div className="text-lg font-bold text-green-400">
+                        {wallet?.balance?.toFixed(4) || '0.0000'} SOL
+                      </div>
+                      <div className="flex items-center justify-between mt-2 pt-2 border-t border-[#333]">
+                        <span className="text-xs text-gray-400 font-mono">
+                          {truncateAddress(wallet.publicKey?.toString() || '')}
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(wallet.publicKey?.toString() || '', 'personal')}
+                          className="ml-2 p-1 hover:bg-gray-600 rounded transition-colors"
+                          title="Copy personal wallet address"
+                        >
+                          {copiedPersonal ? (
+                            <Check className="w-3 h-3 text-green-400" />
+                          ) : (
+                            <Copy className="w-3 h-3 text-gray-400 hover:text-white" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
-            {/* Wallet Authentication */}
-            <WalletAuthButton
-              mode="auth"
-              onSuccess={handleAuthSuccess}
-            />
+                {/* Sign In Options */}
+                <div className="space-y-3">
+                  <h4 className={`text-sm font-medium text-[${ColorTokens.textPrimary}] text-center`}>
+                    {authMode === 'login' ? 'Sign in to your account' : 'Create a new account'}
+                  </h4>
+
+                  {/* Username/Password Form */}
+                  <LoginForm
+                    mode={authMode}
+                    onSuccess={handleAuthSuccess}
+                    onSwitchMode={handleSwitchMode}
+                    compact={true}
+                  />
+
+                  {/* Divider */}
+                  <div className="relative">
+                    <div className={`absolute inset-0 flex items-center`}>
+                      <div className={`w-full border-t border-[${ColorTokens.overlayLight}]`} />
+                    </div>
+                    <div className="relative flex justify-center text-sm">
+                      <span className={`bg-[#1a1a1a] px-2 text-[${ColorTokens.textTertiary}]`}>
+                        or sign in with wallet
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Wallet Authentication */}
+                  <WalletAuthButton
+                    mode="auth"
+                    onSuccess={handleAuthSuccess}
+                  />
+                </div>
+
+                {/* Disconnect Wallet */}
+                <Button
+                  variant="danger"
+                  size="small"
+                  fullWidth
+                  icon={<LogOut className="w-4 h-4" />}
+                  onClick={() => {
+                    disconnectWallet();
+                    setIsOpen(false);
+                  }}
+                >
+                  Disconnect Wallet
+                </Button>
+              </>
+            ) : (
+              // No wallet connected - show regular auth flow
+              <>
+                {/* Header */}
+                <div className="text-center">
+                  <h3 className={`text-lg font-bold text-[${ColorTokens.textPrimary}] mb-1`}>
+                    {authMode === 'login' ? 'Sign In' : 'Create Account'}
+                  </h3>
+                  <p className={`text-sm text-[${ColorTokens.textSecondary}]`}>
+                    {authMode === 'login'
+                      ? 'Welcome back! Choose how to sign in.'
+                      : 'Join GameGains to start playing!'}
+                  </p>
+                </div>
+
+                {/* Username/Password Form */}
+                <div className="space-y-3">
+                  <LoginForm
+                    mode={authMode}
+                    onSuccess={handleAuthSuccess}
+                    onSwitchMode={handleSwitchMode}
+                    compact={true}
+                  />
+                </div>
+
+                {/* Divider */}
+                <div className="relative">
+                  <div className={`absolute inset-0 flex items-center`}>
+                    <div className={`w-full border-t border-[${ColorTokens.overlayLight}]`} />
+                  </div>
+                  <div className="relative flex justify-center text-sm">
+                    <span className={`bg-[#1a1a1a] px-2 text-[${ColorTokens.textTertiary}]`}>
+                      or
+                    </span>
+                  </div>
+                </div>
+
+                {/* Wallet Authentication */}
+                <WalletAuthButton
+                  mode="auth"
+                  onSuccess={handleAuthSuccess}
+                />
+              </>
+            )}
 
             {/* Network Indicator */}
             <div className={`
